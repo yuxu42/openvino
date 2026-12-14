@@ -186,9 +186,6 @@ private:
         uni_vsubps(vmm_aux2, vmm_aux2, vmm_src);
 
         if (isa == x64::avx2) {
-            uni_vblendvps(vmm_aux2, vmm_aux2, vmm_src, vmm_aux0);
-            uni_vmovups(vmm_src, vmm_aux2);
-        } else if (isa == x64::avx2) {
             uni_vblendvps(vmm_src, vmm_aux2, vmm_src, vmm_aux0);
         } else {
             vptestmd(k_mask, vmm_aux0, vmm_aux0);

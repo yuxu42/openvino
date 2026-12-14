@@ -159,8 +159,6 @@ void jit_load_emitter::emit_impl(const std::vector<size_t>& in_idxs, const std::
     const int offset = in_idxs.size() == 2 ? in_idxs[1] : 0;
     if (host_isa_ == cpu::x64::avx2) {
         emit_isa<cpu::x64::avx2>(Reg64(in_idxs[0]), static_cast<int>(out_idxs[0]), offset);
-    } else if (host_isa_ == cpu::x64::avx2) {
-        emit_isa<cpu::x64::avx2>(Reg64(in_idxs[0]), static_cast<int>(out_idxs[0]), offset);
     } else if (host_isa_ == cpu::x64::avx512_core) {
         emit_isa<cpu::x64::avx512_core>(Reg64(in_idxs[0]), static_cast<int>(out_idxs[0]), offset);
     } else {
@@ -791,8 +789,6 @@ void jit_store_emitter::emit_impl(const std::vector<size_t>& in_idxs, const std:
     // offset in store emitter is the offset of dst gpr register, should be parsed from out_idxs.
     const int offset = out_idxs.size() == 2 ? out_idxs[1] : 0;
     if (host_isa_ == cpu::x64::avx2) {
-        emit_isa<cpu::x64::avx2>(static_cast<int>(in_idxs[0]), Reg64(out_idxs[0]), offset);
-    } else if (host_isa_ == cpu::x64::avx2) {
         emit_isa<cpu::x64::avx2>(static_cast<int>(in_idxs[0]), Reg64(out_idxs[0]), offset);
     } else if (host_isa_ == cpu::x64::avx512_core) {
         emit_isa<cpu::x64::avx512_core>(static_cast<int>(in_idxs[0]), Reg64(out_idxs[0]), offset);

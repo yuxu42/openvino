@@ -175,8 +175,6 @@ struct jit_uni_normalize_modulo_kernel_f32 : public jit_uni_normalize_modulo_ker
         } else {
             // hsum+store
             if (isa == cpu::x64::avx2) {
-                hsum_store(vmm_sqr_sum);
-            } else if (isa == cpu::x64::avx2) {
                 auto ymm_sqr_sum = Xbyak::Ymm(vmm_sqr_sum.getIdx());
                 vextractf128(xmm_aux1, ymm_sqr_sum, 0);
                 vextractf128(xmm_aux2, ymm_sqr_sum, 1);

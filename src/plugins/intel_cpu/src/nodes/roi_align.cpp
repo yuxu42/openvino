@@ -686,8 +686,6 @@ private:
         auto xmm_temp1 = Xbyak::Xmm(vmm_temp1.getIdx());
         auto xmm_temp2 = Xbyak::Xmm(vmm_temp2.getIdx());
         if (isa == cpu::x64::avx2) {
-            horizontal_add_xmm(xmm_dst, xmm_temp1);
-        } else if (isa == cpu::x64::avx2) {
             auto ymm_dst = Xbyak::Ymm(vmm_dst.getIdx());
             vextractf128(xmm_temp1, ymm_dst, 0);
             vextractf128(xmm_temp2, ymm_dst, 1);

@@ -1401,8 +1401,6 @@ private:
     // aux: xmm_val(2/3/4) and xmm_idx(2/3/4)
     void horiz_process() {
         if (isa == cpu::x64::avx2) {
-            horize_top1();
-        } else if (isa == cpu::x64::avx2) {
             Xbyak::Ymm ymm_val_dst = Xbyak::Ymm(vmm_val(0).getIdx());
             vextractf128(xmm_val(2), ymm_val_dst, 0);
             vextractf128(xmm_val(3), ymm_val_dst, 1);

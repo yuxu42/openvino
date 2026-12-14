@@ -113,9 +113,6 @@ struct jit_uni_binarization_kernel : public jit_uni_quantize_kernel, public jit_
         {
             auto [step, ur_ch] = [&]() {
                 if (isa == cpu::x64::avx2) {
-                    return std::make_pair(nbits / 2, nbits);
-                }
-                if (isa == cpu::x64::avx2) {
                     return std::make_pair(nbits, nbits / 2);
                 }
                 return std::make_pair(2 * nbits, nbits / 4);
@@ -157,9 +154,6 @@ struct jit_uni_binarization_kernel : public jit_uni_quantize_kernel, public jit_
         L(main_loop_label);
         {
             auto [repeats, step] = [&]() {
-                if (isa == cpu::x64::avx2) {
-                    return std::make_pair(2, nbits / 2);
-                }
                 if (isa == cpu::x64::avx2) {
                     return std::make_pair(1, nbits);
                 }
@@ -496,7 +490,7 @@ private:
 
         int simd_w = isa == cpu::x64::avx512_core ? 16 : 8;
         int tail_simd_w = 4;
-        int repeats = isa == cpu::x64::avx2 ? 2 : 1;
+        int repeats = 1;
 
         Label main_loop_label;
         Label tail_blk4_label;

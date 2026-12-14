@@ -120,9 +120,6 @@ struct jit_uni_softmax_kernel_f32 : public jit_uni_softmax_kernel, public jit_ge
             load_vector(vmm_val, ptr[aux_reg_src], jcp_.src_dt);
 
             if (isa == x64::avx2) {
-                uni_vmovups(vmm_mask, vmm_val);
-                uni_vcmpgtps(vmm_mask, vmm_mask, vmm_max);
-            } else if (isa == x64::avx2) {
                 uni_vcmpgtps(vmm_mask, vmm_val, vmm_max);
             } else {
                 vcmpps(k_mask, vmm_val, vmm_max, _cmp_nle_us);

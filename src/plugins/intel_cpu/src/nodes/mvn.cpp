@@ -901,10 +901,6 @@ private:
                 if (isa == cpu::x64::avx2) {
                     uint8 imm = 1;
                     imm = ~((imm << block_num) - imm);
-                    blendps(vmm_val, vmm_zero, imm);
-                } else if (isa == cpu::x64::avx2) {
-                    uint8 imm = 1;
-                    imm = ~((imm << block_num) - imm);
                     vblendps(vmm_val, vmm_val, vmm_zero, imm);
                 } else if (isa == cpu::x64::avx512_core) {
                     uint64_t tail_mask = 1;
@@ -938,8 +934,6 @@ private:
 
     void reduce_sum_store_vmm(int vmm_idx) {
         if (isa == cpu::x64::avx2) {
-            reduce_sum_store_xmm(Xmm(vmm_idx));
-        } else if (isa == cpu::x64::avx2) {
             auto ymm_sum = Xbyak::Ymm(vmm_idx);
             vextractf128(xmm_aux1, ymm_sum, 0);
             vextractf128(xmm_aux2, ymm_sum, 1);

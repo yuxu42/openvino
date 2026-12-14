@@ -1047,12 +1047,6 @@ void jit_equal_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux1 = Vmm(aux_vec_idxs[1]);
 
     if (isa == x64::avx2) {
-        h->movups(vmm_aux0, vmm_src0);
-        h->cmpps(vmm_aux0, vmm_src1, _cmp_eq_oq);
-        h->movups(vmm_aux1, table_val("one"));
-        h->pxor(vmm_dst, vmm_dst);
-        h->blendvps(vmm_dst, vmm_aux1);
-    } else if (isa == x64::avx2) {
         h->vcmpeqps(vmm_aux0, vmm_src0, vmm_src1);
         h->uni_vmovups(vmm_dst, table_val("zero"));
         h->uni_vblendvps(vmm_dst, vmm_dst, table_val("one"), vmm_aux0);
@@ -1134,12 +1128,6 @@ void jit_not_equal_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux1 = Vmm(aux_vec_idxs[1]);
 
     if (isa == x64::avx2) {
-        h->movups(vmm_aux0, vmm_src0);
-        h->cmpps(vmm_aux0, vmm_src1, _cmp_eq_oq);
-        h->movups(vmm_dst, table_val("one"));
-        h->pxor(vmm_aux1, vmm_aux1);
-        h->blendvps(vmm_dst, vmm_aux1);
-    } else if (isa == x64::avx2) {
         h->vcmpeqps(vmm_aux0, vmm_src0, vmm_src1);
         h->uni_vmovups(vmm_dst, table_val("one"));
         h->vblendvps(vmm_dst, vmm_dst, table_val("zero"), vmm_aux0);
@@ -1221,12 +1209,6 @@ void jit_greater_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux1 = Vmm(aux_vec_idxs[1]);
 
     if (isa == x64::avx2) {
-        h->movups(vmm_aux0, vmm_src0);
-        h->cmpps(vmm_aux0, vmm_src1, _cmp_gt_os);
-        h->movups(vmm_aux1, table_val("one"));
-        h->pxor(vmm_dst, vmm_dst);
-        h->blendvps(vmm_dst, vmm_aux1);
-    } else if (isa == x64::avx2) {
         h->vcmpgtps(vmm_aux0, vmm_src0, vmm_src1);
         h->uni_vmovups(vmm_dst, table_val("zero"));
         h->vblendvps(vmm_dst, vmm_dst, table_val("one"), vmm_aux0);
@@ -1310,12 +1292,6 @@ void jit_greater_equal_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux1 = Vmm(aux_vec_idxs[1]);
 
     if (isa == x64::avx2) {
-        h->movups(vmm_aux0, vmm_src0);
-        h->cmpps(vmm_aux0, vmm_src1, _cmp_ge_os);
-        h->movups(vmm_aux1, table_val("one"));
-        h->pxor(vmm_dst, vmm_dst);
-        h->blendvps(vmm_dst, vmm_aux1);
-    } else if (isa == x64::avx2) {
         h->vcmpgeps(vmm_aux0, vmm_src0, vmm_src1);
         h->uni_vmovups(vmm_dst, table_val("zero"));
         h->vblendvps(vmm_dst, vmm_dst, table_val("one"), vmm_aux0);
@@ -1396,12 +1372,6 @@ void jit_less_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs, const st
     auto vmm_aux1 = Vmm(aux_vec_idxs[1]);
 
     if (isa == x64::avx2) {
-        h->movups(vmm_aux0, vmm_src0);
-        h->cmpps(vmm_aux0, vmm_src1, _cmp_lt_os);
-        h->movups(vmm_aux1, table_val("one"));
-        h->pxor(vmm_dst, vmm_dst);
-        h->blendvps(vmm_dst, vmm_aux1);
-    } else if (isa == x64::avx2) {
         h->vcmpltps(vmm_aux0, vmm_src0, vmm_src1);
         h->uni_vmovups(vmm_dst, table_val("zero"));
         h->vblendvps(vmm_dst, vmm_dst, table_val("one"), vmm_aux0);
@@ -1484,12 +1454,6 @@ void jit_less_equal_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux1 = Vmm(aux_vec_idxs[1]);
 
     if (isa == x64::avx2) {
-        h->movups(vmm_aux0, vmm_src0);
-        h->cmpps(vmm_aux0, vmm_src1, _cmp_le_os);
-        h->movups(vmm_aux1, table_val("one"));
-        h->pxor(vmm_dst, vmm_dst);
-        h->blendvps(vmm_dst, vmm_aux1);
-    } else if (isa == x64::avx2) {
         h->vcmpleps(vmm_aux0, vmm_src0, vmm_src1);
         h->uni_vmovups(vmm_dst, table_val("zero"));
         h->vblendvps(vmm_dst, vmm_dst, table_val("one"), vmm_aux0);
@@ -1559,20 +1523,6 @@ void jit_logical_and_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux2 = Vmm(aux_vec_idxs[2]);
 
     if (isa == x64::avx2) {
-        h->pxor(vmm_aux0, vmm_aux0);
-        h->cmpps(vmm_aux0, vmm_src0, _cmp_eq_oq);
-        h->movups(vmm_dst, table_val("one"));
-        h->pxor(vmm_aux1, vmm_aux1);
-        h->blendvps(vmm_dst, vmm_aux1);
-
-        h->pxor(vmm_aux0, vmm_aux0);
-        h->cmpps(vmm_aux0, vmm_src1, _cmp_eq_oq);
-        h->movups(vmm_aux2, table_val("one"));
-        h->pxor(vmm_aux1, vmm_aux1);
-        h->blendvps(vmm_aux2, vmm_aux1);
-
-        h->uni_vandps(vmm_dst, vmm_dst, vmm_aux2);
-    } else if (isa == x64::avx2) {
         h->vcmpeqps(vmm_aux0, vmm_src0, table_val("zero"));
         h->uni_vmovups(vmm_dst, table_val("one"));
         h->vblendvps(vmm_dst, vmm_dst, table_val("zero"), vmm_aux0);
@@ -1649,20 +1599,6 @@ void jit_logical_or_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux2 = Vmm(aux_vec_idxs[2]);
 
     if (isa == x64::avx2) {
-        h->pxor(vmm_aux0, vmm_aux0);
-        h->cmpps(vmm_aux0, vmm_src0, _cmp_eq_oq);
-        h->movups(vmm_dst, table_val("one"));
-        h->pxor(vmm_aux1, vmm_aux1);
-        h->blendvps(vmm_dst, vmm_aux1);
-
-        h->pxor(vmm_aux0, vmm_aux0);
-        h->cmpps(vmm_aux0, vmm_src1, _cmp_eq_oq);
-        h->movups(vmm_aux2, table_val("one"));
-        h->pxor(vmm_aux1, vmm_aux1);
-        h->blendvps(vmm_aux2, vmm_aux1);
-
-        h->uni_vorps(vmm_dst, vmm_dst, vmm_aux2);
-    } else if (isa == x64::avx2) {
         h->vcmpeqps(vmm_aux0, vmm_src0, table_val("zero"));
         h->uni_vmovups(vmm_dst, table_val("one"));
         h->vblendvps(vmm_dst, vmm_dst, table_val("zero"), vmm_aux0);
@@ -1739,20 +1675,6 @@ void jit_logical_xor_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux2 = Vmm(aux_vec_idxs[2]);
 
     if (isa == x64::avx2) {
-        h->pxor(vmm_aux0, vmm_aux0);
-        h->cmpps(vmm_aux0, vmm_src0, _cmp_eq_oq);
-        h->movups(vmm_dst, table_val("one"));
-        h->pxor(vmm_aux1, vmm_aux1);
-        h->blendvps(vmm_dst, vmm_aux1);
-
-        h->pxor(vmm_aux0, vmm_aux0);
-        h->cmpps(vmm_aux0, vmm_src1, _cmp_eq_oq);
-        h->movups(vmm_aux2, table_val("one"));
-        h->pxor(vmm_aux1, vmm_aux1);
-        h->blendvps(vmm_aux2, vmm_aux1);
-
-        h->uni_vxorps(vmm_dst, vmm_dst, vmm_aux2);
-    } else if (isa == x64::avx2) {
         h->vcmpeqps(vmm_aux0, vmm_src0, table_val("zero"));
         h->uni_vmovups(vmm_dst, table_val("one"));
         h->vblendvps(vmm_dst, vmm_dst, table_val("zero"), vmm_aux0);
@@ -1827,12 +1749,6 @@ void jit_logical_not_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux1 = Vmm(aux_vec_idxs[1]);
 
     if (isa == x64::avx2) {
-        h->pxor(vmm_aux0, vmm_aux0);
-        h->cmpps(vmm_aux0, vmm_src0, _cmp_eq_oq);
-        h->movups(vmm_aux1, table_val("one"));
-        h->pxor(vmm_dst, vmm_dst);
-        h->blendvps(vmm_dst, vmm_aux1);
-    } else if (isa == x64::avx2) {
         h->vcmpeqps(vmm_aux0, vmm_src0, table_val("zero"));
         h->uni_vmovups(vmm_dst, table_val("zero"));
         h->vblendvps(vmm_dst, vmm_dst, table_val("one"), vmm_aux0);
@@ -2027,15 +1943,6 @@ void jit_prelu_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux1 = Vmm(aux_vec_idxs[1]);
 
     if (isa == x64::avx2) {
-        h->pxor(vmm_aux0, vmm_aux0);
-        h->cmpps(vmm_aux0, vmm_src0, _cmp_gt_os);
-        h->movups(vmm_aux1, vmm_src1);
-        h->mulps(vmm_aux1, vmm_src0);
-        if (vmm_src0.getIdx() != vmm_dst.getIdx()) {
-            h->movups(vmm_dst, vmm_src0);
-        }
-        h->blendvps(vmm_dst, vmm_aux1);
-    } else if (isa == x64::avx2) {
         h->vmulps(vmm_aux0, vmm_src0, vmm_src1);
         h->vxorps(vmm_aux1, vmm_aux1, vmm_aux1);
         h->vcmpgtps(vmm_aux1, vmm_src0, vmm_aux1);
@@ -2686,8 +2593,6 @@ void jit_is_finite_emitter::emit_impl(const std::vector<size_t>& in_vec_idxs,
         emit_isa<x64::avx512_core>(in_vec_idxs, out_vec_idxs);
     } else if (host_isa_ == x64::avx2) {
         emit_isa<x64::avx2>(in_vec_idxs, out_vec_idxs);
-    } else if (host_isa_ == x64::avx2) {
-        emit_isa<x64::avx2>(in_vec_idxs, out_vec_idxs);
     } else {
         OV_CPU_JIT_EMITTER_THROW("Unsupported ISA ", host_isa_);
     }
@@ -2777,8 +2682,6 @@ void jit_is_inf_emitter::emit_impl(const std::vector<size_t>& in_vec_idxs,
         emit_isa<x64::avx512_core>(in_vec_idxs, out_vec_idxs);
     } else if (host_isa_ == x64::avx2) {
         emit_isa<x64::avx2>(in_vec_idxs, out_vec_idxs);
-    } else if (host_isa_ == x64::avx2) {
-        emit_isa<x64::avx2>(in_vec_idxs, out_vec_idxs);
     } else {
         OV_CPU_JIT_EMITTER_THROW("Unsupported ISA ", host_isa_);
     }
@@ -2828,8 +2731,6 @@ void jit_is_nan_emitter::emit_impl(const std::vector<size_t>& in_vec_idxs,
                                    const std::vector<size_t>& out_vec_idxs) const {
     if (host_isa_ == x64::avx512_core) {
         emit_isa<x64::avx512_core>(in_vec_idxs, out_vec_idxs);
-    } else if (host_isa_ == x64::avx2) {
-        emit_isa<x64::avx2>(in_vec_idxs, out_vec_idxs);
     } else if (host_isa_ == x64::avx2) {
         emit_isa<x64::avx2>(in_vec_idxs, out_vec_idxs);
     } else {
@@ -2892,18 +2793,6 @@ void jit_select_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_dst = Vmm(out_vec_idxs[0]);
 
     if (isa == x64::avx2) {
-        auto vmm_mask = Vmm(aux_vec_idxs[0]);
-        auto vmm_zero = Vmm(aux_vec_idxs[1]);
-        h->uni_vpxor(vmm_zero, vmm_zero, vmm_zero);
-        h->uni_vcmpps(vmm_cond, vmm_cond, vmm_zero, 0x4);
-        if (vmm_mask.getIdx() != vmm_cond.getIdx()) {
-            h->uni_vmovups(vmm_mask, vmm_cond);
-        }
-        if (vmm_src1.getIdx() != vmm_dst.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src1);
-        }
-        h->uni_vblendvps(vmm_dst, vmm_dst, vmm_src0, vmm_mask);
-    } else if (isa == x64::avx2) {
         auto vmm_zero = Vmm(aux_vec_idxs[0]);
         h->uni_vpxor(vmm_zero, vmm_zero, vmm_zero);
         h->uni_vcmpps(vmm_cond, vmm_cond, vmm_zero, 0x4);

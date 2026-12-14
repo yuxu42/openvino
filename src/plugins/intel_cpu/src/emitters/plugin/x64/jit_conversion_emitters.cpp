@@ -114,8 +114,6 @@ void jit_convert_truncation_emitter::emit_impl(const std::vector<size_t>& in_vec
     validate_types();
     if (host_isa_ == cpu::x64::avx2) {
         emit_isa<cpu::x64::avx2>(in_vec_idxs, out_vec_idxs);
-    } else if (host_isa_ == cpu::x64::avx2) {
-        emit_isa<cpu::x64::avx2>(in_vec_idxs, out_vec_idxs);
     } else if (host_isa_ == cpu::x64::avx512_core) {
         emit_isa<cpu::x64::avx512_core>(in_vec_idxs, out_vec_idxs);
     } else {
@@ -275,8 +273,6 @@ void jit_convert_saturation_emitter::emit_impl(const std::vector<size_t>& in_vec
                                                const std::vector<size_t>& out_vec_idxs) const {
     validate_types();
     if (host_isa_ == cpu::x64::avx2) {
-        emit_isa<cpu::x64::avx2>(in_vec_idxs, out_vec_idxs);
-    } else if (host_isa_ == cpu::x64::avx2) {
         emit_isa<cpu::x64::avx2>(in_vec_idxs, out_vec_idxs);
     } else if (host_isa_ == cpu::x64::avx512_core) {
         emit_isa<cpu::x64::avx512_core>(in_vec_idxs, out_vec_idxs);

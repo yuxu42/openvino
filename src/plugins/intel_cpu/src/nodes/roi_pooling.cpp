@@ -220,10 +220,6 @@ private:
                         load_pool_gpr_idxs);
 
                     if (isa == cpu::x64::avx2) {
-                        movups(vmm_mask, vmm_max);
-                        cmpps(vmm_mask, vmm_src, _cmp_lt_os);
-                        blendvps(vmm_max, vmm_src);
-                    } else if (isa == cpu::x64::avx2) {
                         vcmpps(vmm_mask, vmm_max, vmm_src, _cmp_lt_os);
                         vblendvps(vmm_max, vmm_max, vmm_src, vmm_mask);
                     } else if (isa == cpu::x64::avx512_core) {
