@@ -167,7 +167,7 @@ struct jit_uni_permute_kernel_f32 : public jit_uni_permute_kernel, public jit_ge
 
 private:
     using Vmm =
-        typename conditional3<isa == cpu::x64::sse41, Xbyak::Xmm, isa == cpu::x64::avx2, Xbyak::Ymm, Xbyak::Zmm>::type;
+        typename conditional3<isa == cpu::x64::avx2, Xbyak::Ymm, isa == cpu::x64::avx512_core, Xbyak::Zmm, Xbyak::Zmm>::type;
     uint32_t vlen = cpu_isa_traits_t<isa>::vlen;
 
     Xbyak::Reg64 reg_src = r8;
@@ -191,8 +191,8 @@ PermuteKernel::PermuteKernel(const PermuteParams& params) : params(params) {
         permute_kernel = std::make_shared<jit_uni_permute_kernel_f32<cpu::x64::avx512_core>>(jcp);
     } else if (mayiuse(cpu::x64::avx2)) {
         permute_kernel = std::make_shared<jit_uni_permute_kernel_f32<cpu::x64::avx2>>(jcp);
-    } else if (mayiuse(cpu::x64::sse41)) {
-        permute_kernel = std::make_shared<jit_uni_permute_kernel_f32<cpu::x64::sse41>>(jcp);
+    } else if (mayiuse(cpu::x64::avx2)) {
+        permute_kernel = std::make_shared<jit_uni_permute_kernel_f32<cpu::x64::avx2>>(jcp);
     }
 #endif  // OPENVINO_ARCH_X86_64
 

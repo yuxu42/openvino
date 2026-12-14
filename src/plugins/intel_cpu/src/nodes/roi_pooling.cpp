@@ -123,7 +123,7 @@ struct jit_uni_roi_pooling_kernel_f32 : public jit_uni_roi_pooling_kernel, publi
 
 private:
     using Vmm =
-        typename conditional3<isa == cpu::x64::sse41, Xbyak::Xmm, isa == cpu::x64::avx2, Xbyak::Ymm, Xbyak::Zmm>::type;
+        typename conditional3<isa == cpu::x64::avx2, Xbyak::Ymm, isa == cpu::x64::avx512_core, Xbyak::Zmm, Xbyak::Zmm>::type;
 
     const int vlen = cpu_isa_traits_t<isa>::vlen;
     const int step = vlen / sizeof(float);
@@ -219,7 +219,7 @@ private:
                         {},
                         load_pool_gpr_idxs);
 
-                    if (isa == cpu::x64::sse41) {
+                    if (isa == cpu::x64::avx2) {
                         movups(vmm_mask, vmm_max);
                         cmpps(vmm_mask, vmm_src, _cmp_lt_os);
                         blendvps(vmm_max, vmm_src);
@@ -340,7 +340,7 @@ private:
             roi_pool_bilinear(c_blocks);
         }
 
-        if (isa == cpu::x64::sse41) {
+        if (isa == cpu::x64::avx2) {
             add(reg_input, 4 * jpp_.src_prc.size());
             add(reg_output, 4 * jpp_.dst_prc.size());
 
@@ -354,7 +354,7 @@ private:
 
         L(empty_roi_label);
         empty_roi(c_blocks);
-        if (isa == cpu::x64::sse41) {
+        if (isa == cpu::x64::avx2) {
             add(reg_output, 4 * jpp_.dst_prc.size());
             empty_roi(c_blocks);
         }
@@ -579,8 +579,6 @@ public:
             roi_pooling_kernel = std::make_shared<jit_uni_roi_pooling_kernel_f32<cpu::x64::avx512_core>>(jpp);
         } else if (ov::with_cpu_x86_avx2()) {
             roi_pooling_kernel = std::make_shared<jit_uni_roi_pooling_kernel_f32<cpu::x64::avx2>>(jpp);
-        } else if (ov::with_cpu_x86_sse42()) {
-            roi_pooling_kernel = std::make_shared<jit_uni_roi_pooling_kernel_f32<cpu::x64::sse41>>(jpp);
         } else {
             OPENVINO_THROW("Can't create jit RoiPooling kernel");
         }

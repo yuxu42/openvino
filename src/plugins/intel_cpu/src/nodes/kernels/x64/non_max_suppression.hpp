@@ -121,7 +121,7 @@ private:
     Xbyak::Opmask k_mask = Xbyak::Opmask(7);
     Xbyak::Opmask k_mask_one = Xbyak::Opmask(6);
 
-    std::shared_ptr<dnnl::impl::cpu::x64::jit_uni_eltwise_injector_t<isa>> exp_injector;
+    std::shared_ptr<dnnl::impl::cpu::x64::jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>> exp_injector;
 
     inline void hard_nms();
 

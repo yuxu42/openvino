@@ -30,7 +30,7 @@ void NonMaxSuppression<isa>::generate() {
     load_scalar_emitter =
         std::make_unique<jit_load_emitter>(this, isa, ov::element::f32, ov::element::f32, scalar_step);
 
-    exp_injector.reset(new x64::jit_uni_eltwise_injector_t<isa>(this,
+    exp_injector.reset(new x64::jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>(this,
                                                                 dnnl::impl::alg_kind::eltwise_exp,
                                                                 0.F,
                                                                 0.F,
@@ -312,7 +312,7 @@ void NonMaxSuppression<isa>::suppressed_by_iou(bool is_scalar) {
             kandw(k_mask, k_mask, k_mask_one);
         }
         kortestw(k_mask, k_mask);  // bitwise check if all zero
-    } else if (x64::mayiuse(x64::avx)) {
+    } else if (x64::mayiuse(x64::avx2)) {
         // vex instructions with xmm on avx and ymm on avx2
         vcmpps(vmm_temp4, vmm_temp3, vmm_iou_threshold, 0x0D);  // xmm and ymm only on V1.
         if (is_scalar) {
@@ -349,7 +349,7 @@ void NonMaxSuppression<isa>::suppressed_by_score() {
                0x02);  // vcmpps w/ kmask only on V5, w/o kmask version N/A on V5
         kandw(k_mask, k_mask, k_mask_one);
         kortestw(k_mask, k_mask);  // bitwise check if all zero
-    } else if (x64::mayiuse(x64::avx)) {
+    } else if (x64::mayiuse(x64::avx2)) {
         vcmpps(vmm_temp4, vmm_temp3, vmm_score_threshold, 0x02);
         uni_vpextrd(reg_temp_32, Xbyak::Xmm(vmm_temp4.getIdx()), 0);
         test(reg_temp_32, reg_temp_32);
@@ -460,7 +460,7 @@ inline void NonMaxSuppression<isa>::horizontal_mul() {
     auto xmm_weight = Xbyak::Xmm(vmm_temp3.getIdx());
     auto xmm_temp1 = Xbyak::Xmm(vmm_temp1.getIdx());
     auto xmm_temp2 = Xbyak::Xmm(vmm_temp2.getIdx());
-    if (isa == x64::sse41) {
+    if (isa == x64::avx2) {
         horizontal_mul_xmm(xmm_weight, xmm_temp1);
     } else if (isa == x64::avx2) {
         auto ymm_weight = Xbyak::Ymm(vmm_temp3.getIdx());
@@ -483,6 +483,5 @@ inline void NonMaxSuppression<isa>::horizontal_mul() {
 
 template class NonMaxSuppression<x64::avx512_core>;
 template class NonMaxSuppression<x64::avx2>;
-template class NonMaxSuppression<x64::sse41>;
 
 }  // namespace ov::intel_cpu::kernel

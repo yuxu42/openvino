@@ -94,7 +94,7 @@ struct jit_uni_bin_conv_kernel_f32 : public jit_uni_bin_conv_kernel, public jit_
         for (int i = 0; i < end_idx; i++) {
             auto& post_op = p.entry_[i];
             if (post_op.is_eltwise()) {
-                eltwise_injectors.push_back(std::make_shared<jit_uni_eltwise_injector_t<isa>>(this,
+                eltwise_injectors.push_back(std::make_shared<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                                               post_op.eltwise,
                                                                                               data_type::f32,
                                                                                               true,
@@ -102,7 +102,7 @@ struct jit_uni_bin_conv_kernel_f32 : public jit_uni_bin_conv_kernel, public jit_
                                                                                               mask_post_op_reserved));
             } else if (post_op.is_depthwise()) {
                 depthwise_injectors.push_back(
-                    std::make_shared<jit_uni_depthwise_injector_f32<isa>>(this, post_op, mask_post_op_reserved));
+                    std::make_shared<jit_uni_depthwise_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this, post_op, mask_post_op_reserved));
             }
         }
 
@@ -178,7 +178,7 @@ struct jit_uni_bin_conv_kernel_f32 : public jit_uni_bin_conv_kernel, public jit_
     }
 
 private:
-    using Vmm = typename conditional3<isa == x64::sse41, Xbyak::Xmm, isa == x64::avx2, Xbyak::Ymm, Xbyak::Zmm>::type;
+    using Vmm = typename conditional3<isa == x64::avx2, Xbyak::Ymm, isa == x64::avx512_core, Xbyak::Zmm, Xbyak::Zmm>::type;
 
     using Ymm = const Xbyak::Ymm;
     using reg8_t = const Xbyak::Reg8;
@@ -249,8 +249,8 @@ private:
 
     Xbyak::Label l_table;
 
-    nstl::vector<std::shared_ptr<jit_uni_eltwise_injector_t<isa>>> eltwise_injectors;
-    nstl::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<isa>>> depthwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> eltwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> depthwise_injectors;
 
     void cvt2ps(dnnl::memory::data_type type_in, Vmm vmm_in, const Xbyak::Operand& op, bool scalar_load) {
         auto xmm_in = Xmm(vmm_in.getIdx());
@@ -307,7 +307,7 @@ private:
         case memory::data_type::s8:
             uni_vpackssdw(vmm_dst, vmm_dst, vmm_dst);
 
-            if (isa != x64::sse41 && !scalar_store) {
+            if (isa != x64::avx2 && !scalar_store) {
                 vpermq(ymm_dst, ymm_dst, 0x08);
             }
 
@@ -317,7 +317,7 @@ private:
                 movq(reg_tmp_64, xmm_dst);
                 mov(op, reg_tmp_8);
             } else {
-                if (isa != x64::sse41) {
+                if (isa != x64::avx2) {
                     vmovq(op, xmm_dst);
                 } else {
                     movd(op, xmm_dst);
@@ -328,7 +328,7 @@ private:
         case memory::data_type::bin:
             uni_vpackusdw(vmm_dst, vmm_dst, vmm_dst);
 
-            if (isa != x64::sse41 && !scalar_store) {
+            if (isa != x64::avx2 && !scalar_store) {
                 vpermq(ymm_dst, ymm_dst, 0x08);
             }
 
@@ -338,7 +338,7 @@ private:
                 movq(reg_tmp_64, xmm_dst);
                 mov(op, reg_tmp_8);
             } else {
-                if (isa != x64::sse41) {
+                if (isa != x64::avx2) {
                     vmovq(op, xmm_dst);
                 } else {
                     movd(op, xmm_dst);
@@ -366,7 +366,7 @@ private:
         int ic_blk = jcp_.ic_block;
         int oc_blk = jcp_.oc_block;
 
-        int repeats = isa == x64::sse41 && oc_step > (oc_blk / 2) ? 2 : 1;
+        int repeats = isa == x64::avx2 && oc_step > (oc_blk / 2) ? 2 : 1;
         int nbits = 8;
 
         for (int ki = 0; ki < kw; ki++) {
@@ -410,7 +410,7 @@ private:
                                            Vmm(1 + r * jcp_.ur_w * jcp_.nb_oc_blocking + ur_w * ii + jj),
                                            vmm_tmp);
                             } else {
-                                if (isa == x64::sse41) {
+                                if (isa == x64::avx2) {
                                     movups(vmm_tmp1, vmm_tmp);
                                     pand(vmm_tmp1, vmm_mask);
                                 } else {
@@ -420,7 +420,7 @@ private:
                                 uni_vpsrld(vmm_tmp, vmm_tmp, 4);
                                 uni_vandps(vmm_tmp, vmm_tmp, vmm_mask);
 
-                                if (isa == x64::sse41) {
+                                if (isa == x64::avx2) {
                                     movups(vmm_tmp2, vmm_lookup);
                                     pshufb(vmm_tmp2, vmm_tmp);
                                     movups(vmm_tmp, vmm_lookup);
@@ -563,7 +563,7 @@ private:
 
     void width_blk_step(int ur_w, int pad_l, int pad_r, int oc_blocks, int oc_step) {
         int nbits = 8;
-        int repeats = isa == x64::sse41 && oc_step > (static_cast<int>(jcp_.oc_block / 2)) ? 2 : 1;
+        int repeats = isa == x64::avx2 && oc_step > (static_cast<int>(jcp_.oc_block / 2)) ? 2 : 1;
 
         for (int r = 0; r < repeats; r++) {
             for (int ii = 0; ii < oc_blocks; ii++) {
@@ -585,8 +585,8 @@ private:
 
         const auto& p = attr_.post_ops_;
         for (int r = 0; r < repeats; r++) {
-            int tail_size = isa == x64::sse41 ? nstl::min(jcp_.oc_block / 2, oc_step - r * jcp_.oc_block / 2) : oc_step;
-            bool is_scalar_store = isa == x64::sse41 ? static_cast<size_t>(tail_size) < jcp_.oc_block / 2
+            int tail_size = isa == x64::avx2 ? nstl::min(jcp_.oc_block / 2, oc_step - r * jcp_.oc_block / 2) : oc_step;
+            bool is_scalar_store = isa == x64::avx2 ? static_cast<size_t>(tail_size) < jcp_.oc_block / 2
                                                      : static_cast<size_t>(tail_size) < jcp_.oc_block;
 
             std::vector<int> kw_padding(ur_w);
@@ -729,7 +729,7 @@ private:
                 for (int jj = 0; jj < ur_w; jj++) {
                     for (int r = 0; r < repeats; r++) {
                         int tail_size =
-                            isa == x64::sse41 ? nstl::min(jcp_.oc_block / 2, oc_step - r * jcp_.oc_block / 2) : oc_step;
+                            isa == x64::avx2 ? nstl::min(jcp_.oc_block / 2, oc_step - r * jcp_.oc_block / 2) : oc_step;
                         mov(reg_b_mask, (1 << tail_size) - 1);
                         uni_vmovups(
                             vmm_thr,
@@ -778,8 +778,8 @@ private:
         } else {
             for (int r = 0; r < repeats; r++) {
                 int tail_size =
-                    isa == x64::sse41 ? nstl::min(jcp_.oc_block / 2, oc_step - r * jcp_.oc_block / 2) : oc_step;
-                bool is_scalar_store = isa == x64::sse41 ? static_cast<size_t>(tail_size) < jcp_.oc_block / 2
+                    isa == x64::avx2 ? nstl::min(jcp_.oc_block / 2, oc_step - r * jcp_.oc_block / 2) : oc_step;
+                bool is_scalar_store = isa == x64::avx2 ? static_cast<size_t>(tail_size) < jcp_.oc_block / 2
                                                          : static_cast<size_t>(tail_size) < jcp_.oc_block;
                 if (is_scalar_store) {
                     for (int jj = 0; jj < ur_w; jj++) {
@@ -805,7 +805,7 @@ private:
 
                                 store_dst(ptr[reg_output + o_off * jcp_.typesize_out], vmm_dst, true);
 
-                                if (isa == x64::sse41) {
+                                if (isa == x64::avx2) {
                                     psrldq(vmm_dst, jcp_.typesize_out);
                                 } else {
                                     auto ymm_dst = Ymm(1 + r * jcp_.ur_w * jcp_.nb_oc_blocking + jj);
@@ -1215,7 +1215,7 @@ void BinaryConvolution::createPrimitive() {
     } else if (implType == impl_desc_type::jit_avx2) {
         bin_conv_kernel = std::make_shared<jit_uni_bin_conv_kernel_f32<x64::avx2>>(jcp, jcp_dw_conv, *attr.get());
     } else if (implType == impl_desc_type::jit_sse42) {
-        bin_conv_kernel = std::make_shared<jit_uni_bin_conv_kernel_f32<x64::sse41>>(jcp, jcp_dw_conv, *attr.get());
+        bin_conv_kernel = std::make_shared<jit_uni_bin_conv_kernel_f32<x64::avx2>>(jcp, jcp_dw_conv, *attr.get());
     }
     if (bin_conv_kernel) {
         bin_conv_kernel->create_ker();

@@ -41,10 +41,10 @@ struct jit_uni_eltwise_generic : public jit_uni_eltwise_kernel, public dnnl::imp
     void generate() override;
 
 private:
-    using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::sse41,
-                                                         Xbyak::Xmm,
-                                                         isa == dnnl::impl::cpu::x64::avx2,
+    using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::avx2,
                                                          Xbyak::Ymm,
+                                                         isa == dnnl::impl::cpu::x64::avx512_core,
+                                                         Xbyak::Zmm,
                                                          Xbyak::Zmm>::type;
 
     Xbyak::Reg64 get_src_reg(int idx) {
@@ -94,7 +94,7 @@ private:
     std::shared_ptr<jit_emitter> eltwise_emitter = nullptr;
     std::vector<std::shared_ptr<jit_emitter>> post_op_emitters;
 
-    std::vector<std::shared_ptr<dnnl::impl::cpu::x64::jit_uni_quantization_injector_f32<isa>>> quantization_injectors;
+    std::vector<std::shared_ptr<dnnl::impl::cpu::x64::jit_uni_quantization_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> quantization_injectors;
 
     const std::vector<EltwiseData>& eltwise_data_;
     const std::vector<ov::intel_cpu::Type>& ops_list_;

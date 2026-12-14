@@ -28,7 +28,7 @@ JitKernelBase::JitKernelBase(const char* name, x64::cpu_isa_t isa)
 void JitKernelBase::uni_vfmsub132ps(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v_src, const Xbyak::Operand& op) {
     if (isValidIsa(x64::avx2)) {
         vfmsub132ps(v_dst, v_src, op);
-    } else if (isValidIsa(x64::avx)) {
+    } else if (isValidIsa(x64::avx2)) {
         assert(v_dst.getIdx() != v_src.getIdx());
         vmulps(v_dst, v_dst, op);
         vsubps(v_dst, v_dst, v_src);
@@ -42,7 +42,7 @@ void JitKernelBase::uni_vfmsub132ps(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v
 void JitKernelBase::uni_vfnmadd132ps(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v_src, const Xbyak::Operand& op) {
     if (isValidIsa(x64::avx2)) {
         vfnmadd132ps(v_dst, v_src, op);
-    } else if (isValidIsa(x64::avx)) {
+    } else if (isValidIsa(x64::avx2)) {
         assert(v_dst.getIdx() != v_src.getIdx());
         vmulps(v_dst, v_dst, op);
         vsubps(v_dst, v_src, v_dst);
@@ -57,7 +57,7 @@ void JitKernelBase::uni_vfnmadd132ps(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& 
 void JitKernelBase::uni_vfmsub231ps(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v_src, const Xbyak::Operand& op) {
     if (isValidIsa(x64::avx2)) {
         vfmsub231ps(v_dst, v_src, op);
-    } else if (isValidIsa(x64::avx)) {
+    } else if (isValidIsa(x64::avx2)) {
         assert(!v_dst.isEqualIfNotInherited(op));
         vmulps(v_src, v_src, op);
         vsubps(v_dst, v_src, v_dst);
@@ -72,7 +72,7 @@ void JitKernelBase::uni_vfmsub231ps(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v
 void JitKernelBase::uni_vpaddd(const Xbyak::Ymm& v_dst, const Xbyak::Ymm& v_src, const Xbyak::Operand& op) {
     if (isValidIsa(x64::avx2)) {
         vpaddd(v_dst, v_src, op);
-    } else if (isValidIsa(x64::avx)) {
+    } else if (isValidIsa(x64::avx2)) {
         Xbyak::Xmm xmmDst(v_dst.getIdx());
         vmovups(v_dst, v_src);
         if (op.isYMM()) {
@@ -85,7 +85,7 @@ void JitKernelBase::uni_vpaddd(const Xbyak::Ymm& v_dst, const Xbyak::Ymm& v_src,
             vperm2f128(v_dst, v_dst, v_dst, 0x1);
             vperm2f128(ymmOp, ymmOp, ymmOp, 0x1);
         } else if (op.isMEM()) {
-            const int vlen = x64::cpu_isa_traits_t<x64::sse41>::vlen;
+            const int vlen = x64::cpu_isa_traits_t<x64::avx2>::vlen;
             paddd(xmmDst, op.getAddress());
             vperm2f128(v_dst, v_dst, v_dst, 0x1);
             paddd(xmmDst, ptr[op.getAddress().getRegExp() + vlen]);
@@ -93,7 +93,7 @@ void JitKernelBase::uni_vpaddd(const Xbyak::Ymm& v_dst, const Xbyak::Ymm& v_src,
         } else {
             OPENVINO_THROW("Not supported operand type.");
         }
-    } else if (isValidIsa(x64::sse41)) {
+    } else if (isValidIsa(x64::avx2)) {
         assert(v_dst.getIdx() != v_src.getIdx());
         paddd(v_dst, op);
     } else {
@@ -115,7 +115,7 @@ void JitKernelBase::uni_vpaddq(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v_src,
 void JitKernelBase::uni_vpsubd(const Xbyak::Ymm& v_dst, const Xbyak::Ymm& v_src, const Xbyak::Operand& op) {
     if (isValidIsa(x64::avx2)) {
         vpsubd(v_dst, v_src, op);
-    } else if (isValidIsa(x64::avx)) {
+    } else if (isValidIsa(x64::avx2)) {
         Xbyak::Xmm xmmDst(v_dst.getIdx());
         vmovups(v_dst, v_src);
         if (op.isYMM()) {
@@ -128,7 +128,7 @@ void JitKernelBase::uni_vpsubd(const Xbyak::Ymm& v_dst, const Xbyak::Ymm& v_src,
             vperm2f128(v_dst, v_dst, v_dst, 0x1);
             vperm2f128(ymmOp, ymmOp, ymmOp, 0x1);
         } else if (op.isMEM()) {
-            const int vlen = x64::cpu_isa_traits_t<x64::sse41>::vlen;
+            const int vlen = x64::cpu_isa_traits_t<x64::avx2>::vlen;
             psubd(xmmDst, op.getAddress());
             vperm2f128(v_dst, v_dst, v_dst, 0x1);
             psubd(xmmDst, ptr[op.getAddress().getRegExp() + vlen]);
@@ -136,7 +136,7 @@ void JitKernelBase::uni_vpsubd(const Xbyak::Ymm& v_dst, const Xbyak::Ymm& v_src,
         } else {
             OPENVINO_THROW("Not supported operand type.");
         }
-    } else if (isValidIsa(x64::sse41)) {
+    } else if (isValidIsa(x64::avx2)) {
         assert(v_dst.getIdx() != v_src.getIdx());
         psubd(v_dst, op);
     } else {
@@ -145,7 +145,7 @@ void JitKernelBase::uni_vpsubd(const Xbyak::Ymm& v_dst, const Xbyak::Ymm& v_src,
 }
 
 void JitKernelBase::uni_vsubpd(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v_src, const Xbyak::Operand& op) {
-    if (isValidIsa(x64::avx)) {
+    if (isValidIsa(x64::avx2)) {
         vsubpd(v_dst, v_src, op);
     } else {
         if (v_dst.getIdx() != v_src.getIdx()) {
@@ -156,7 +156,7 @@ void JitKernelBase::uni_vsubpd(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v_src,
 }
 
 void JitKernelBase::uni_vmulpd(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v_src, const Xbyak::Operand& op) {
-    if (isValidIsa(x64::avx)) {
+    if (isValidIsa(x64::avx2)) {
         vmulpd(v_dst, v_src, op);
     } else {
         if (v_dst.getIdx() != v_src.getIdx()) {
@@ -178,7 +178,7 @@ void JitKernelBase::uni_vpmuludq(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v_sr
 }
 
 void JitKernelBase::uni_vdivps(const Xbyak::Xmm& v_dst, const Xbyak::Operand& op1, const Xbyak::Operand& op2) {
-    if (isValidIsa(x64::avx)) {
+    if (isValidIsa(x64::avx2)) {
         vdivps(v_dst, op1, op2);
     } else {
         if (!v_dst.isEqualIfNotInherited(op1)) {
@@ -189,7 +189,7 @@ void JitKernelBase::uni_vdivps(const Xbyak::Xmm& v_dst, const Xbyak::Operand& op
 }
 
 void JitKernelBase::uni_vdivpd(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v_src, const Xbyak::Operand& op) {
-    if (isValidIsa(x64::avx)) {
+    if (isValidIsa(x64::avx2)) {
         vdivpd(v_dst, v_src, op);
     } else {
         if (v_dst.getIdx() != v_src.getIdx()) {
@@ -200,7 +200,7 @@ void JitKernelBase::uni_vdivpd(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& v_src,
 }
 
 void JitKernelBase::uni_vandps(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& vSrs, const Xbyak::Operand& op) {
-    if (isValidIsa(x64::avx)) {
+    if (isValidIsa(x64::avx2)) {
         vandps(v_dst, vSrs, op);
     } else {
         if (!v_dst.isEqualIfNotInherited(vSrs)) {
@@ -211,7 +211,7 @@ void JitKernelBase::uni_vandps(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& vSrs, 
 }
 
 void JitKernelBase::uni_vandnps(const Xbyak::Xmm& v_dst, const Xbyak::Xmm& vSrs, const Xbyak::Operand& op) {
-    if (isValidIsa(x64::avx)) {
+    if (isValidIsa(x64::avx2)) {
         vandnps(v_dst, vSrs, op);
     } else {
         if (!v_dst.isEqualIfNotInherited(vSrs)) {
@@ -260,7 +260,7 @@ void JitKernelBase::gatherdd(const Xbyak::Xmm& v_dst,
     } else {
         auto rAux = getReg64();
         auto r32Aux = Xbyak::Reg32(rAux.getIdx());
-        const uint8_t elPerVec = x64::cpu_isa_traits_t<x64::sse41>::vlen / sizeof(int);
+        const uint8_t elPerVec = x64::cpu_isa_traits_t<x64::avx2>::vlen / sizeof(int);
 
         for (uint8_t i = 0; i < elPerVec; i++) {
             Xbyak::Label lLoopNext;
@@ -325,7 +325,7 @@ void JitKernelBase::uni_vpbroadcastq(const Xbyak::Xmm& x, const Xbyak::Operand& 
 void JitKernelBase::uni_vpbroadcastd(const Xbyak::Xmm& x, const Xbyak::Operand& op) {
     if (isValidIsa(x64::avx2)) {
         vpbroadcastd(x, op);
-    } else if (isValidIsa(x64::avx)) {
+    } else if (isValidIsa(x64::avx2)) {
         if (op.isMEM()) {
             vbroadcastss(x, op.getAddress());
         } else {
@@ -358,7 +358,7 @@ void JitKernelBase::uni_vpbroadcastd(const Xbyak::Ymm& x, const Xbyak::Operand& 
 void JitKernelBase::uni_vroundpd(const Xbyak::Xmm& v_dst, const Xbyak::Operand& op, const uint8_t imm) {
     if (isValidIsa(x64::avx512_core)) {
         vrndscalepd(v_dst, op, imm & 0x3);
-    } else if (isValidIsa(x64::avx)) {
+    } else if (isValidIsa(x64::avx2)) {
         vroundpd(v_dst, op, imm);
     } else {
         roundpd(v_dst, op, imm);
@@ -366,7 +366,7 @@ void JitKernelBase::uni_vroundpd(const Xbyak::Xmm& v_dst, const Xbyak::Operand& 
 }
 
 void JitKernelBase::uni_vcvtdq2pd(const Xbyak::Xmm& v_dst, const Xbyak::Operand& op) {
-    if (isValidIsa(x64::avx)) {
+    if (isValidIsa(x64::avx2)) {
         vcvtdq2pd(v_dst, op);
     } else {
         cvtdq2pd(v_dst, op);
@@ -374,7 +374,7 @@ void JitKernelBase::uni_vcvtdq2pd(const Xbyak::Xmm& v_dst, const Xbyak::Operand&
 }
 
 void JitKernelBase::uni_vcvtpd2dq(const Xbyak::Xmm& v_dst, const Xbyak::Operand& op) {
-    if (isValidIsa(x64::avx)) {
+    if (isValidIsa(x64::avx2)) {
         vcvtpd2dq(v_dst, op);
     } else {
         cvtpd2dq(v_dst, op);
@@ -393,7 +393,7 @@ void JitKernelBase::uni_vshufpd(const Xbyak::Xmm& v_dst,
                                 const Xbyak::Xmm& v_src,
                                 const Xbyak::Operand& op,
                                 uint8_t imm) {
-    if (isValidIsa(x64::avx)) {
+    if (isValidIsa(x64::avx2)) {
         vshufpd(v_dst, v_src, op, imm);
     } else {
         if (v_dst.getIdx() != v_src.getIdx()) {
@@ -419,7 +419,7 @@ void JitKernelBase::fillRestWorkMask(const Xbyak::Xmm& xmmDstMask,
     Xbyak::Label lEnd;
     auto r32Ones = getReg32();
     Xbyak::Reg64 r64Ones(r32Ones.getIdx());
-    auto elPerVec = static_cast<uint32_t>(x64::cpu_isa_traits_t<x64::sse41>::vlen / typeSize);
+    auto elPerVec = static_cast<uint32_t>(x64::cpu_isa_traits_t<x64::avx2>::vlen / typeSize);
 
     mov(r64Ones, 0xFFFFFFFFFFFFFFFF);
     for (uint32_t i = 0; i < elPerVec; i++) {
@@ -444,7 +444,7 @@ void JitKernelBase::fillRestWorkMask(const Xbyak::Ymm& ymmDstMask,
                                      const uint64_t typeSize) {
     OPENVINO_ASSERT(any_of(typeSize, 1U, 2U, 4U, 8U), "Could not fill data with type size ", typeSize);
     Xbyak::Label lEnd;
-    auto elPerVec = static_cast<uint32_t>(x64::cpu_isa_traits_t<x64::sse41>::vlen / typeSize);
+    auto elPerVec = static_cast<uint32_t>(x64::cpu_isa_traits_t<x64::avx2>::vlen / typeSize);
     auto r32Ones = getReg32();
     Xbyak::Reg64 r64Ones(r32Ones.getIdx());
     Xbyak::Xmm xmmDstMask(ymmDstMask.getIdx());
@@ -481,7 +481,7 @@ void JitKernelBase::load(const Xbyak::Xmm& v_dst,
                          const size_t typeSize,
                          const bool zeroFilling) {
     OPENVINO_ASSERT(any_of(typeSize, 1U, 2U, 4U, 8U), "Could not load data with type size ", typeSize);
-    const uint8_t elPerVec = x64::cpu_isa_traits_t<x64::sse41>::vlen / typeSize;
+    const uint8_t elPerVec = x64::cpu_isa_traits_t<x64::avx2>::vlen / typeSize;
     Xbyak::Label lEnd;
     if (zeroFilling) {
         pxor(v_dst, v_dst);
@@ -511,7 +511,7 @@ void JitKernelBase::load(const Xbyak::Ymm& v_dst,
                          const size_t typeSize,
                          const bool zeroFilling) {
     OPENVINO_ASSERT(any_of(typeSize, 1U, 2U, 4U, 8U), "Could not load data with type size ", typeSize);
-    const size_t elPerXmm = x64::cpu_isa_traits_t<x64::sse41>::vlen / typeSize;
+    const size_t elPerXmm = x64::cpu_isa_traits_t<x64::avx2>::vlen / typeSize;
     Xbyak::Label lEnd;
     if (zeroFilling) {
         uni_vpxor(v_dst, v_dst, v_dst);
@@ -551,7 +551,7 @@ void JitKernelBase::store(const Xbyak::Address& dstAddr,
                           const size_t typeSize) {
     OPENVINO_ASSERT(any_of(typeSize, 1U, 2U, 4U, 8U), "Could not store data with type size ", typeSize);
     Xbyak::Label lEnd;
-    const size_t elPerVec = x64::cpu_isa_traits_t<x64::sse41>::vlen / typeSize;
+    const size_t elPerVec = x64::cpu_isa_traits_t<x64::avx2>::vlen / typeSize;
 
     for (size_t i = 0; i < elPerVec; i++) {
         cmp(rToStoreNum, i);
@@ -578,7 +578,7 @@ void JitKernelBase::store(const Xbyak::Address& dstAddr,
     OPENVINO_ASSERT(any_of(typeSize, 1U, 2U, 4U, 8U), "Could not store data with type size ", typeSize);
     Xbyak::Label lEnd;
     Xbyak::Xmm xmmSrc(v_src.getIdx());
-    const size_t elPerXmm = x64::cpu_isa_traits_t<x64::sse41>::vlen / typeSize;
+    const size_t elPerXmm = x64::cpu_isa_traits_t<x64::avx2>::vlen / typeSize;
 
     for (int i = 0; i < 2; i++) {
         Xbyak::Label lPerm;
@@ -618,7 +618,7 @@ void JitKernelBase::memMovDD(const Xbyak::Reg64& rDst,
     auto rAux = getReg64();
     auto r32Aux = Xbyak::Reg32(rAux.getIdx());
     const uint8_t typeSize = sizeof(int);
-    const uint8_t elPerVec = x64::cpu_isa_traits_t<x64::sse41>::vlen / typeSize;
+    const uint8_t elPerVec = x64::cpu_isa_traits_t<x64::avx2>::vlen / typeSize;
 
     for (uint8_t i = 0; i < elPerVec; i++) {
         cmp(rToStoreNum, i);
@@ -659,9 +659,9 @@ void JitKernelBase::memMovDD(const Xbyak::Reg64& rDst,
         auto vAux = RegistersPool::Reg<Xbyak::Ymm>(registersPool);
         gatherdd(vAux, rSrc, vSrcShift, vReadMask, useMask, zeroFill);
         store(ptr[rDst], vAux, rToStoreNum, sizeof(int));
-    } else if (isValidIsa(x64::avx)) {
+    } else if (isValidIsa(x64::avx2)) {
         const uint8_t typeSize = sizeof(int);
-        const uint8_t elPerXmm = x64::cpu_isa_traits_t<x64::sse41>::vlen / typeSize;
+        const uint8_t elPerXmm = x64::cpu_isa_traits_t<x64::avx2>::vlen / typeSize;
         auto xmmReadMask = Xbyak::Xmm(vReadMask.getIdx());
         auto xmmSrcShft = Xbyak::Xmm(vSrcShift.getIdx());
         for (uint8_t i = 0; i < 2; i++) {

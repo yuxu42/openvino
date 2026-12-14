@@ -106,10 +106,10 @@ struct jit_uni_roi_align_kernel_f32 : public jit_uni_roi_align_kernel, public ji
 
 private:
     using Vmm =
-        typename conditional3<isa == cpu::x64::sse41, Xbyak::Xmm, isa == cpu::x64::avx2, Xbyak::Ymm, Xbyak::Zmm>::type;
+        typename conditional3<isa == cpu::x64::avx2, Xbyak::Ymm, isa == cpu::x64::avx512_core, Xbyak::Zmm, Xbyak::Zmm>::type;
 
     const int v_len = cpu_isa_traits_t<isa>::vlen;
-    const int x_len = cpu_isa_traits_t<sse41>::vlen;
+    const int x_len = cpu_isa_traits_t<dnnl::impl::cpu::x64::cpu_isa_t::avx2>::vlen;
     const int v_step = v_len / sizeof(float);
     const int x_step = x_len / sizeof(float);
 
@@ -319,7 +319,7 @@ private:
                 }
                 store_buffer(vmm_buf, reg_buf, v_step);
 
-                if ((isa == cpu::x64::sse41) && (jcp_.layout == ROIAlignLayoutType::blk)) {
+                if ((isa == cpu::x64::avx2) && (jcp_.layout == ROIAlignLayoutType::blk)) {
                     add(reg_src0, x_step * jcp_.data_size);
                     add(reg_src1, x_step * jcp_.data_size);
                     add(reg_src2, x_step * jcp_.data_size);
@@ -406,7 +406,7 @@ private:
             int dst_stride = v_step * jcp_.data_size;
             mov(reg_dst_stride, dst_stride);
         } else if (jcp_.layout == ROIAlignLayoutType::blk) {
-            int blk_size = (isa == cpu::x64::sse41) ? v_step * 2 : v_step;
+            int blk_size = (isa == cpu::x64::avx2) ? v_step * 2 : v_step;
             int dst_stride = blk_size * jcp_.pooled_h * jcp_.pooled_w * jcp_.data_size;
             mov(reg_dst_stride, dst_stride);
         }
@@ -422,7 +422,7 @@ private:
             }
             store(vmm_buf, reg_dst, v_step);
 
-            if ((isa == cpu::x64::sse41) && (jcp_.layout == ROIAlignLayoutType::blk)) {
+            if ((isa == cpu::x64::avx2) && (jcp_.layout == ROIAlignLayoutType::blk)) {
                 add(reg_buf, x_step * sizeof(float));
                 add(reg_dst, x_step * jcp_.data_size);
 
@@ -514,7 +514,7 @@ private:
         Xbyak::Label tail_loop_label;
         Xbyak::Label tail_loop_end_label;
 
-        int lane = v_len / cpu_isa_traits_t<sse41>::vlen;
+        int lane = v_len / cpu_isa_traits_t<dnnl::impl::cpu::x64::cpu_isa_t::avx2>::vlen;
         uni_vpxor(vmm_dst, vmm_dst, vmm_dst);
         L(main_loop_label);
         {
@@ -685,7 +685,7 @@ private:
         auto xmm_dst = Xbyak::Xmm(vmm_dst.getIdx());
         auto xmm_temp1 = Xbyak::Xmm(vmm_temp1.getIdx());
         auto xmm_temp2 = Xbyak::Xmm(vmm_temp2.getIdx());
-        if (isa == cpu::x64::sse41) {
+        if (isa == cpu::x64::avx2) {
             horizontal_add_xmm(xmm_dst, xmm_temp1);
         } else if (isa == cpu::x64::avx2) {
             auto ymm_dst = Xbyak::Ymm(vmm_dst.getIdx());
@@ -811,8 +811,6 @@ void ROIAlign::createJitKernel(const ov::element::Type& dataPrec, const ROIAlign
         roi_align_kernel = std::make_shared<jit_uni_roi_align_kernel_f32<cpu::x64::avx512_core>>(jcp);
     } else if (ov::with_cpu_x86_avx2()) {
         roi_align_kernel = std::make_shared<jit_uni_roi_align_kernel_f32<cpu::x64::avx2>>(jcp);
-    } else if (ov::with_cpu_x86_sse42()) {
-        roi_align_kernel = std::make_shared<jit_uni_roi_align_kernel_f32<cpu::x64::sse41>>(jcp);
     }
     if (roi_align_kernel) {
         roi_align_kernel->create_ker();

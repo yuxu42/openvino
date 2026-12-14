@@ -40,8 +40,8 @@ jit_horizon_emitter::jit_horizon_emitter(dnnl::impl::cpu::x64::jit_generator_t* 
 }
 
 void jit_horizon_emitter::emit_impl(const std::vector<size_t>& in, const std::vector<size_t>& out) const {
-    if (host_isa_ == dnnl::impl::cpu::x64::sse41) {
-        emit_isa<dnnl::impl::cpu::x64::sse41>(in, out);
+    if (host_isa_ == dnnl::impl::cpu::x64::avx2) {
+        emit_isa<dnnl::impl::cpu::x64::avx2>(in, out);
     } else if (host_isa_ == dnnl::impl::cpu::x64::avx2) {
         emit_isa<dnnl::impl::cpu::x64::avx2>(in, out);
     } else if (host_isa_ == dnnl::impl::cpu::x64::avx512_core) {
@@ -53,10 +53,10 @@ void jit_horizon_emitter::emit_impl(const std::vector<size_t>& in, const std::ve
 
 template <dnnl::impl::cpu::x64::cpu_isa_t isa>
 void jit_horizon_emitter::emit_isa(const std::vector<size_t>& in, const std::vector<size_t>& out) const {
-    using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::sse41,
-                                                         Xbyak::Xmm,
-                                                         isa == dnnl::impl::cpu::x64::avx2,
+    using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::avx2,
                                                          Xbyak::Ymm,
+                                                         isa == dnnl::impl::cpu::x64::avx512_core,
+                                                         Xbyak::Zmm,
                                                          Xbyak::Zmm>::type;
 
     auto src_vmm = Vmm(in[0]);

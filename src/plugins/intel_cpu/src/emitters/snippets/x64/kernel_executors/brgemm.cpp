@@ -140,14 +140,15 @@ std::shared_ptr<BrgemmCompiledKernel> BrgemmKernelReferenceExecutor::compile_ker
     return res;
 }
 
-brgemm_ref_kernel::brgemm_ref_kernel(BrgemmKernelConfig c) : m_config(std::move(c)) {
+brgemm_ref_kernel::brgemm_ref_kernel(BrgemmKernelConfig c)
+    : brgemm_kernel_t("brgemm_ref_kernel", dnnl::impl::cpu::x64::cpu_isa_t::avx2), m_config(std::move(c)) {
     OV_CPU_JIT_EMITTER_ASSERT(!m_config.is_with_comp(), "brgemm_ref_kernel doesn't currently support compensations");
     OV_CPU_JIT_EMITTER_ASSERT(
         all_of(dnnl_data_type_t::dnnl_f32, m_config.get_dt_in0(), m_config.get_dt_in1(), m_config.get_dt_out()),
         "brgemm_ref_kernel currently supports only fp32 precisions");
 }
 
-void brgemm_ref_kernel::operator()(dnnl::impl::cpu::x64::brgemm_kernel_params_t* args) const {
+void brgemm_ref_kernel::operator()(const dnnl::impl::cpu::x64::brgemm_kernel_params_t* args) const {
     const auto* A = reinterpret_cast<const float*>(args->ptr_A);
     const auto* B = reinterpret_cast<const float*>(args->ptr_B);
     auto* C = reinterpret_cast<float*>(args->ptr_C);

@@ -62,8 +62,8 @@ jit_broadcast_move_emitter::jit_broadcast_move_emitter(jit_generator_t* h, cpu_i
 }
 
 void jit_broadcast_move_emitter::emit_impl(const std::vector<size_t>& in, const std::vector<size_t>& out) const {
-    if (host_isa_ == dnnl::impl::cpu::x64::sse41) {
-        emit_isa<dnnl::impl::cpu::x64::sse41>(in, out);
+    if (host_isa_ == dnnl::impl::cpu::x64::avx2) {
+        emit_isa<dnnl::impl::cpu::x64::avx2>(in, out);
     } else if (host_isa_ == dnnl::impl::cpu::x64::avx2) {
         emit_isa<dnnl::impl::cpu::x64::avx2>(in, out);
     } else if (host_isa_ == dnnl::impl::cpu::x64::avx512_core) {
@@ -76,7 +76,7 @@ void jit_broadcast_move_emitter::emit_impl(const std::vector<size_t>& in, const 
 template <cpu_isa_t isa>
 void jit_broadcast_move_emitter::emit_isa(const std::vector<size_t>& in, const std::vector<size_t>& out) const {
     using Vmm = typename dnnl::impl::utils::
-        conditional3<isa == dnnl::impl::cpu::x64::sse41, Xmm, isa == dnnl::impl::cpu::x64::avx2, Ymm, Zmm>::type;
+        conditional3<isa == dnnl::impl::cpu::x64::avx2, Ymm, isa == dnnl::impl::cpu::x64::avx512_core, Zmm, Zmm>::type;
     auto xmm_src0 = Xmm(in[0]);
     auto vmm_dst = Vmm(out[0]);
 
@@ -122,9 +122,6 @@ jit_scalar_emitter::jit_scalar_emitter(jit_generator_t* h, cpu_isa_t isa, const 
 void jit_scalar_emitter::emit_impl(const std::vector<size_t>& in, const std::vector<size_t>& out) const {
     using isa = cpu_isa_t;
     switch (host_isa_) {
-    case isa::sse41:
-        emit_isa<isa::sse41>(in, out);
-        break;
     case isa::avx2:
         emit_isa<isa::avx2>(in, out);
         break;
@@ -139,7 +136,7 @@ void jit_scalar_emitter::emit_impl(const std::vector<size_t>& in, const std::vec
 template <cpu_isa_t isa>
 void jit_scalar_emitter::emit_isa(const std::vector<size_t>& /*in*/, const std::vector<size_t>& out) const {
     using Vmm = typename dnnl::impl::utils::
-        conditional3<isa == dnnl::impl::cpu::x64::sse41, Xmm, isa == dnnl::impl::cpu::x64::avx2, Ymm, Zmm>::type;
+        conditional3<isa == dnnl::impl::cpu::x64::avx2, Ymm, isa == dnnl::impl::cpu::x64::avx512_core, Zmm, Zmm>::type;
     auto vmm_dst = Vmm(out[0]);
     h->uni_vbroadcastss(vmm_dst, table_val("scalar"));
 }

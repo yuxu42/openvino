@@ -76,10 +76,10 @@ struct jit_uni_matmul_small_kernel_f32 : public jit_uni_matmul_small_kernel,
 
 private:
     void apply_post_ops(ov::element::Type dst_prc, size_t vmm_idx, bool is_broadcast);
-    using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::sse41,
-                                                         Xbyak::Xmm,
-                                                         isa == dnnl::impl::cpu::x64::avx2,
+    using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::avx2,
                                                          Xbyak::Ymm,
+                                                         isa == dnnl::impl::cpu::x64::avx512_core,
+                                                         Xbyak::Zmm,
                                                          Xbyak::Zmm>::type;
 
     const int vlen = dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::vlen;
@@ -101,9 +101,9 @@ private:
     Vmm vmm_d_weights = Vmm(12);
     Vmm vmm_d_bias = Vmm(13);
 
-    std::vector<std::shared_ptr<jit_uni_eltwise_injector_t<isa>>> eltwise_injectors;
-    std::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<isa>>> depthwise_injectors;
-    std::vector<std::shared_ptr<jit_uni_quantization_injector_f32<isa>>> quantization_injectors;
+    std::vector<std::shared_ptr<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> eltwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> depthwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_quantization_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> quantization_injectors;
 };
 
 }  // namespace ov::intel_cpu

@@ -111,18 +111,12 @@ protected:
 
 struct brgemm_ref_kernel : public dnnl::impl::cpu::x64::brgemm_kernel_t {
     explicit brgemm_ref_kernel(BrgemmKernelConfig c);
-    void operator()(dnnl::impl::cpu::x64::brgemm_kernel_params_t* args) const override;
+    const char* name() const override { return "brgemm_ref_kernel"; }
+    const char* source_file() const override { return __FILE__; }
+    void generate() override {}
+    void operator()(const dnnl::impl::cpu::x64::brgemm_kernel_params_t* args) const;
     dnnl_status_t create_kernel() override {
         return dnnl_status_t::dnnl_success;
-    }
-    [[nodiscard]] const dnnl::impl::cpu::x64::jit_generator_t* get_jit_generator() const override {
-        OV_CPU_JIT_EMITTER_THROW("get_jit_generator should not be called for reference kernel");
-        return nullptr;
-    }
-    [[nodiscard]] const dnnl::impl::cpu::x64::brgemm_desc_t& get_brg() const override {
-        OV_CPU_JIT_EMITTER_THROW("get_brg should not be called for reference kernel");
-        static const dnnl::impl::cpu::x64::brgemm_desc_t brg;
-        return brg;
     }
 
 private:

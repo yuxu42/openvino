@@ -66,7 +66,7 @@ void jit_uni_eltwise_generic<isa>::generate() {
     const auto& p = post_ops_.get();
     for (int i = 0; i < post_ops_.len(); ++i) {
         OPENVINO_ASSERT(p->entry_[i].is_quantization(), "Eltwise jitter error. Unsupported post op detected");
-        quantization_injectors.push_back(std::make_shared<jit_uni_quantization_injector_f32<isa>>(this,
+        quantization_injectors.push_back(std::make_shared<jit_uni_quantization_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                                                   p->entry_[i],
                                                                                                   vmm_d_weights,
                                                                                                   vmm_d_bias,
@@ -559,7 +559,7 @@ void jit_uni_eltwise_generic<isa>::load_vector(Vmm vmm_src,
             load_scalar(xmm_src, op, src_prc, dst_prc);
             switch (src_prc.size()) {
             case 1:
-                if (isa == x64::sse41) {
+                if (isa == x64::avx2) {
                     punpcklbw(xmm_src, xmm_src);
                     punpcklbw(xmm_src, xmm_src);
                     pshufd(xmm_src, xmm_src, 0);
@@ -755,7 +755,7 @@ void jit_uni_eltwise_generic<isa>::store_vector(const Xbyak::Address& op,
             vpmovsdw(op, vmm_dst);
         } else {
             uni_vpackssdw(vmm_dst, vmm_dst, vmm_dst);
-            if (isa != x64::sse41) {
+            if (isa != x64::avx2) {
                 vpermq(ymm_dst, ymm_dst, 0x08);
                 uni_vmovdqu(op, xmm_dst);
             } else {
@@ -769,7 +769,7 @@ void jit_uni_eltwise_generic<isa>::store_vector(const Xbyak::Address& op,
             vpmovusdw(op, vmm_dst);
         } else {
             uni_vpackusdw(vmm_dst, vmm_dst, vmm_dst);
-            if (isa != x64::sse41) {
+            if (isa != x64::avx2) {
                 vpermq(ymm_dst, ymm_dst, 0x08);
                 uni_vmovdqu(op, xmm_dst);
             } else {
@@ -782,11 +782,11 @@ void jit_uni_eltwise_generic<isa>::store_vector(const Xbyak::Address& op,
             vpmovsdb(op, vmm_dst);
         } else {
             uni_vpackssdw(vmm_dst, vmm_dst, vmm_dst);
-            if (isa != x64::sse41) {
+            if (isa != x64::avx2) {
                 vpermq(ymm_dst, ymm_dst, 0x08);
             }
             uni_vpacksswb(vmm_dst, vmm_dst, vmm_dst);
-            if (isa != x64::sse41) {
+            if (isa != x64::avx2) {
                 vmovq(op, xmm_dst);
             } else {
                 movd(op, xmm_dst);
@@ -799,11 +799,11 @@ void jit_uni_eltwise_generic<isa>::store_vector(const Xbyak::Address& op,
             vpmovusdb(op, vmm_dst);
         } else {
             uni_vpackusdw(vmm_dst, vmm_dst, vmm_dst);
-            if (isa != x64::sse41) {
+            if (isa != x64::avx2) {
                 vpermq(ymm_dst, ymm_dst, 0x08);
             }
             uni_vpackuswb(vmm_dst, vmm_dst, vmm_dst);
-            if (isa != x64::sse41) {
+            if (isa != x64::avx2) {
                 vmovq(op, xmm_dst);
             } else {
                 movd(op, xmm_dst);
@@ -891,7 +891,6 @@ void jit_uni_eltwise_generic<isa>::store_scalar(const Xbyak::Address& op,
     }
 }
 
-template struct jit_uni_eltwise_generic<cpu_isa_t::sse41>;
 template struct jit_uni_eltwise_generic<cpu_isa_t::avx2>;
 template struct jit_uni_eltwise_generic<cpu_isa_t::avx512_core>;
 

@@ -64,12 +64,12 @@ public:
 private:
     using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::avx512_core,
                                                          Xbyak::Zmm,
-                                                         isa == dnnl::impl::cpu::x64::sse41,
-                                                         Xbyak::Xmm,
+                                                         isa == dnnl::impl::cpu::x64::avx2,
+                                                         Xbyak::Ymm,
                                                          Xbyak::Ymm>::type;
     using Vmask = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::avx512_core,
                                                            Xbyak::Opmask,
-                                                           isa == dnnl::impl::cpu::x64::sse41,
+                                                           isa == dnnl::impl::cpu::x64::avx2,
                                                            Xbyak::Xmm,
                                                            Xbyak::Ymm>::type;
 
@@ -141,12 +141,12 @@ public:
 private:
     using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::avx512_core,
                                                          Xbyak::Zmm,
-                                                         isa == dnnl::impl::cpu::x64::sse41,
-                                                         Xbyak::Xmm,
+                                                         isa == dnnl::impl::cpu::x64::avx2,
+                                                         Xbyak::Ymm,
                                                          Xbyak::Ymm>::type;
     using Vmask = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::avx512_core,
                                                            Xbyak::Opmask,
-                                                           isa == dnnl::impl::cpu::x64::sse41,
+                                                           isa == dnnl::impl::cpu::x64::avx2,
                                                            Xbyak::Xmm,
                                                            Xbyak::Ymm>::type;
 
