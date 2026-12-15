@@ -249,9 +249,7 @@ void jit_convert_truncation_emitter::dword2int8(const std::vector<size_t>& in_ve
     } else if (isa == dnnl::impl::cpu::x64::avx2) {
         h->vpand(vmm_dst, vmm_src, table_val("mask_byte"));  // to avoid saturation
         h->uni_vpackssdw(vmm_dst, vmm_dst, vmm_dst);
-        if (isa != dnnl::impl::cpu::x64::avx2) {
-            h->vpermq(ymm_dst, ymm_dst, 0x08);
-        }
+        h->vpermq(ymm_dst, ymm_dst, 0x08);
         h->uni_vpackuswb(xmm_dst, xmm_dst, xmm_dst);
     }
 }

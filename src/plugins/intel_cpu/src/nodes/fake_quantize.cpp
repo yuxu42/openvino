@@ -624,7 +624,7 @@ private:
         constexpr unsigned simd_w = isa == cpu::x64::avx512_core ? 16 : 8;
         constexpr unsigned tail8_simd_w = 8;
         constexpr unsigned tail4_simd_w = 4;
-        constexpr int repeats = isa == cpu::x64::avx2 ? 2 : 1;
+        constexpr int repeats = 1;
 
         Label main_loop_label;
         Label tail_blk8_label;

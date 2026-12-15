@@ -1570,10 +1570,6 @@ const jit_to_nv12_converter& jit_to_nv12_create() {
             auto c = new JitConverter<T[8]>;
             kernel.reset(c);
             c->init();
-        } else if (mayiuse(cpu_isa_t::avx2)) {
-            auto c = new JitConverter<T[4]>;
-            kernel.reset(c);
-            c->init();
         } else {
             OPENVINO_THROW("Can't create jit RGB-to-NV12 converter kernel");
         }

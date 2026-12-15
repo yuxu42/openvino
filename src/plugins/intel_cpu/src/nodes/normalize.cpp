@@ -157,11 +157,6 @@ struct jit_uni_normalize_modulo_kernel_f32 : public jit_uni_normalize_modulo_ker
 
             load_vector(vmm_val, ptr[reg_src], jcp_.src_dt);
             uni_vfmadd231ps(vmm_sqr_sum, vmm_val, vmm_val);
-            if (isa == cpu::x64::avx2 && jcp_.is_blk) {
-                int sse42_offset = 4;
-                load_vector(vmm_val, ptr[reg_src + sse42_offset * jcp_.src_data_size], jcp_.src_dt);
-                uni_vfmadd231ps(vmm_sqr_sum, vmm_val, vmm_val);
-            }
 
             add(reg_src, reg_src_stride);
             sub(reg_work_amount, 1);
@@ -488,11 +483,7 @@ private:
             blk_size = simd_w = 16;
         } else if (isa == cpu::x64::avx2) {
             blk_size = simd_w = 8;
-        } else {
-            blk_size = 8;
-            simd_w = 4;
         }
-        bool is_sse42 = (isa == cpu::x64::avx2);
 
         if (jcp_.across_spatial) {
             uni_vbroadcastss(vmm_fused_factor, ptr[reg_fused_factor]);
@@ -513,17 +504,6 @@ private:
                 }
                 store_vector(ptr[reg_dst], vmm_val, jcp_.dst_dt);
 
-                if (is_sse42) {
-                    int sse42_offset = 4;
-                    load_vector(vmm_val, ptr[reg_src + sse42_offset * jcp_.src_data_size], jcp_.src_dt);
-                    uni_vmulps(vmm_val, vmm_val, vmm_fused_factor);  // bc once
-                    if (attr_.post_ops_.len() != 0) {
-                        add(reg_oc_off, sse42_offset * sizeof(float));
-                        apply_post_ops(jcp_.dst_dt, 0);
-                        sub(reg_oc_off, sse42_offset * sizeof(float));
-                    }
-                    store_vector(ptr[reg_dst + sse42_offset * jcp_.dst_data_size], vmm_val, jcp_.dst_dt);
-                }
                 add(reg_src, blk_size * jcp_.src_data_size);
                 add(reg_dst, blk_size * jcp_.dst_data_size);
 
@@ -552,16 +532,6 @@ private:
                 }
                 store_vector(ptr[reg_dst], vmm_val, jcp_.dst_dt);
 
-                if (is_sse42) {
-                    int sse42_offset = 4;
-                    load_vector(vmm_val, ptr[reg_src + sse42_offset * jcp_.src_data_size], jcp_.src_dt);
-                    uni_vmulps(vmm_val, vmm_val, vmm_fused_factor);  // bc once
-                    if (attr_.post_ops_.len() != 0) {
-                        apply_post_ops(jcp_.dst_dt, 0);
-                        add(reg_oc_off, vlen);  // vlen is related isa
-                    }
-                    store_vector(ptr[reg_dst + sse42_offset * jcp_.dst_data_size], vmm_val, jcp_.dst_dt);
-                }
                 add(reg_src, src_stride);
                 add(reg_dst, dst_stride);
 
@@ -640,15 +610,9 @@ private:
                 vpmovusdb(op, vmm_dst);
             } else {
                 uni_vpackusdw(vmm_dst, vmm_dst, vmm_dst);
-                if (isa != cpu::x64::avx2) {
-                    vpermq(ymm_dst, ymm_dst, 0x08);
-                }
+                vpermq(ymm_dst, ymm_dst, 0x08);
                 uni_vpackuswb(vmm_dst, vmm_dst, vmm_dst);
-                if (isa != cpu::x64::avx2) {
-                    vmovq(op, xmm_dst);
-                } else {
-                    movd(op, xmm_dst);
-                }
+                vmovq(op, xmm_dst);
             }
         } else if (dst_dt == memory::data_type::s8) {
             uni_vcvtps2dq(vmm_dst, vmm_dst);
@@ -656,15 +620,9 @@ private:
                 vpmovsdb(op, vmm_dst);
             } else {
                 uni_vpackssdw(vmm_dst, vmm_dst, vmm_dst);
-                if (isa != cpu::x64::avx2) {
-                    vpermq(ymm_dst, ymm_dst, 0x08);
-                }
+                vpermq(ymm_dst, ymm_dst, 0x08);
                 uni_vpacksswb(vmm_dst, vmm_dst, vmm_dst);
-                if (isa != cpu::x64::avx2) {
-                    vmovq(op, xmm_dst);
-                } else {
-                    movd(op, xmm_dst);
-                }
+                vmovq(op, xmm_dst);
             }
         }
     }

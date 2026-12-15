@@ -163,8 +163,6 @@ void GridSample::createPrimitive() {
         jitKernel = std::make_shared<kernel::GridSampleKernel<x64::avx512_core>>(jcp);
     } else if (x64::mayiuse(x64::avx2)) {
         jitKernel = std::make_shared<kernel::GridSampleKernel<x64::avx2>>(jcp);
-    } else if (x64::mayiuse(x64::avx2)) {
-        jitKernel = std::make_shared<kernel::GridSampleKernel<x64::avx2>>(jcp);
     }
     CPU_NODE_ASSERT(jitKernel, "could not create JIT kernel.");
     jitKernel->create_ker();

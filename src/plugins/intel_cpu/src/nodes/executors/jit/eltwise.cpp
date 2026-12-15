@@ -288,11 +288,6 @@ EltwiseJitExecutor::EltwiseJitExecutor(const Key& key)
                                                                                          key.eltwise_data,
                                                                                          key.ops_list,
                                                                                          key.postOps);
-    } else if (mayiuse(dnnl::impl::cpu::x64::avx2)) {
-        m_kernel = std::make_unique<jit_uni_eltwise_generic<dnnl::impl::cpu::x64::avx2>>(jep,
-                                                                                          key.eltwise_data,
-                                                                                          key.ops_list,
-                                                                                          key.postOps);
     } else {
         OPENVINO_THROW("Can't create jit eltwise kernel");
     }
@@ -565,9 +560,6 @@ impl_desc_type EltwiseJitExecutor::implType() {
         return impl_desc_type::jit_avx2;
     }
 
-    if (mayiuse(dnnl::impl::cpu::x64::avx2)) {
-        return impl_desc_type::jit_sse42;
-    }
 #endif
     OPENVINO_THROW("Unsupported architecture for Eltwise JIT executor");
 }

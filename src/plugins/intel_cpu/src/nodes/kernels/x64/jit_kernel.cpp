@@ -246,9 +246,6 @@ cpu_isa_t get_current_isa() {
     if (mayiuse(cpu_isa_t::avx512_core)) {
         return cpu_isa_t::avx512_core;
     }
-    if (mayiuse(cpu_isa_t::avx2)) {
-        return cpu_isa_t::avx2;
-    }
     return cpu_isa_t::avx2;
 }
 

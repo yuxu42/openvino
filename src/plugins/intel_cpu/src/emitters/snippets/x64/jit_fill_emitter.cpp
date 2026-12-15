@@ -109,15 +109,10 @@ void jit_fill_emitter::fill_tail(const Vmm& src_vmm, const Vmm& dst_vmm) const {
         h->mov(Reg64(aux_gpr_idxs[0]), tail_mask);
         h->kmovq(k_mask, Reg64(aux_gpr_idxs[0]));
         h->vblendmps(dst_vmm | k_mask, src_vmm, table_val("value"));
-    } else if (any_of(host_isa_, dnnl::impl::cpu::x64::avx2, dnnl::impl::cpu::x64::avx2)) {
+    } else if (host_isa_ == dnnl::impl::cpu::x64::avx2) {
         uint8 imm = 1;
         imm = ~((imm << offset) - imm);  // shift load_num bit
-        if (host_isa_ == dnnl::impl::cpu::x64::avx2 && src_vmm.getIdx() != dst_vmm.getIdx()) {
-            h->uni_vmovups(dst_vmm, src_vmm);
-            h->uni_vblendps(dst_vmm, dst_vmm, table_val("value"), imm);
-        } else {
-            h->uni_vblendps(dst_vmm, src_vmm, table_val("value"), imm);
-        }
+        h->uni_vblendps(dst_vmm, src_vmm, table_val("value"), imm);
     }
 }
 

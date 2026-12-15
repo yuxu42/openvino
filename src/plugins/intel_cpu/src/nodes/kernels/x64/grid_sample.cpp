@@ -196,8 +196,7 @@ void GridSampleKernel<isa>::initVectors() {
 
     if (jcp.interpolationMode != GridSampleInterpolationMode::BICUBIC) {
         if (any_of(jcp.paddingMode, GridSamplePaddingMode::BORDER, GridSamplePaddingMode::ZEROS) &&
-            ((isa == x64::avx2 && jcp.interpolationMode == GridSampleInterpolationMode::NEAREST) ||
-             any_of(isa, x64::avx512_core, x64::avx2))) {
+            (isa == x64::avx2 && jcp.interpolationMode == GridSampleInterpolationMode::NEAREST)) {
             vZeros = getVmm();
             uni_vpxor(vZeros, vZeros, vZeros);
         }
@@ -379,54 +378,6 @@ void GridSampleKernel<x64::avx2>::getCoordinates(const Vmm& vHCoord, const Vmm& 
     add(regGrid, vlen);
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX, SSE41
-void GridSampleKernel<isa>::getCoordinates(const Vmm& vHCoord, const Vmm& vWCoord) {
-    auto vAux = getVmm();
-    Xbyak::Xmm xmmWCoord(vWCoord.getIdx());
-    Xbyak::Xmm xmmHCoord(vHCoord.getIdx());
-    Xbyak::Xmm xmmAux(vAux.getIdx());
-    const uint64_t xmmVlen = x64::cpu_isa_traits_t<x64::avx2>::vlen;
-
-    uni_vmovups(xmmWCoord, ptr[regGrid]);
-    uni_vpshufd(xmmWCoord, xmmWCoord, 0xD8);
-    shufpd(xmmHCoord, xmmWCoord, 0x2);
-
-    add(regGrid, xmmVlen);
-
-    uni_vmovups(xmmAux, ptr[regGrid]);
-    uni_vpshufd(xmmAux, xmmAux, 0xD8);
-    shufpd(xmmWCoord, xmmAux, 0x0);
-    shufpd(xmmHCoord, xmmAux, 0x3);
-
-    add(regGrid, xmmVlen);
-
-    if (isa == x64::avx512_core) {
-        Xbyak::Ymm ymmWCoord(vWCoord.getIdx());
-        Xbyak::Ymm ymmHCoord(vHCoord.getIdx());
-
-        vperm2f128(ymmWCoord, ymmWCoord, ymmWCoord, 0x1);
-        vperm2f128(ymmHCoord, ymmHCoord, ymmHCoord, 0x1);
-
-        // Here is movups + pshufd instead of vpshufd for two reasons:
-        // 1. vpshufd zeroes the rest ov YMM.
-        // 2. pshufd does not work with not aligned address.
-        movups(xmmWCoord, ptr[regGrid]);
-        pshufd(xmmWCoord, xmmWCoord, 0xD8);
-        shufpd(xmmHCoord, xmmWCoord, 0x2);
-
-        add(regGrid, xmmVlen);
-
-        uni_vpshufd(xmmAux, ptr[regGrid], 0xD8);
-        shufpd(xmmWCoord, xmmAux, 0x0);
-        shufpd(xmmHCoord, xmmAux, 0x3);
-
-        add(regGrid, xmmVlen);
-
-        vperm2f128(ymmWCoord, ymmWCoord, ymmWCoord, 0x1);
-        vperm2f128(ymmHCoord, ymmHCoord, ymmHCoord, 0x1);
-    }
-}
-
 template <>
 void GridSampleKernel<x64::avx512_core>::getTailCoordinates(const Vmm& vHCoord, const Vmm& vWCoord) {
     Xbyak::Label lEnd;
@@ -534,9 +485,6 @@ void GridSampleKernel<x64::avx2>::getTailCoordinates(const Vmm& vHCoord, const V
     L(lEnd);
 }
 
-template <>
-
-
 template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2, AVX, SSE41
 void GridSampleKernel<isa>::denormalizeRawCoordinates(const Vmm& vWCoord, const Vmm& vHCoord) {
     if (jcp.alignCorners) {
@@ -614,48 +562,6 @@ void GridSampleKernel<x64::avx512_core>::zerosPaddingH(const Vmask& kDst, const 
 
 template <>
 void GridSampleKernel<x64::avx512_core>::zerosPadding(const Vmask& kDst, const Vmm& vHCoord, const Vmm& vWCoord) {
-    zerosPaddingW(kDst, vWCoord);
-    zerosPaddingH(kDst, vHCoord, kDst);
-}
-
-template <>
-void GridSampleKernel<x64::avx2>::zerosPaddingW(const Vmask& kDst, const Vmm& vWCoord) {
-    auto vAux = getVmm();
-
-    if (vSrcWidthF.isInitialized()) {
-        uni_vcmpps(vAux, vWCoord, vSrcWidthF, CMP_LT_PS);  // vWCoord < vSrcWidthF
-    } else {
-        auto rAux = getReg64();
-        mov(rAux, ptr[regParams + GET_OFF(srcWidthF)]);
-        uni_vcmpps(vAux, vWCoord, ptr[rAux], CMP_LT_PS);  // vWCoord < vSrcWidthF
-    }
-
-    uni_vpxor(kDst, kDst, kDst);
-    uni_vcmpps(kDst, kDst, vWCoord, CMP_LE_PS);  // vWCoord >= vZeros
-    uni_vpand(kDst, kDst, vAux);                 // vZeros <= vWCoord < vSrcWidthF
-}
-
-template <>
-void GridSampleKernel<x64::avx2>::zerosPaddingH(const Vmask& kDst, const Vmm& vHCoord, const Vmask& kMaskW) {
-    auto vAux = getVmm();
-
-    if (vSrcHeightF.isInitialized()) {
-        uni_vcmpps(vAux, vHCoord, vSrcHeightF, CMP_LT_PS);  // vHCoord < vSrcHeightF
-    } else {
-        auto rAux = getReg64();
-        mov(rAux, ptr[regParams + GET_OFF(srcHeightF)]);
-        uni_vcmpps(vAux, vHCoord, ptr[rAux], CMP_LT_PS);  // vHCoord < vSrcHeightF
-    }
-
-    uni_vmovups(kDst, kMaskW);
-    uni_vpand(kDst, kDst, vAux);  // vHCoord < vSrcHeightF && vZeros <= vWCoord < vSrcWidthF
-    uni_vpxor(vAux, vAux, vAux);
-    uni_vcmpps(vAux, vAux, vHCoord, CMP_LE_PS);  // vHCoord >= vZeros
-    uni_vpand(kDst, kDst, vAux);                 // vZeros <= vHCoord < vSrcHeightF && vZeros <= vWCoord < vSrcWidthF
-}
-
-template <>
-void GridSampleKernel<x64::avx2>::zerosPadding(const Vmask& kDst, const Vmm& vHCoord, const Vmm& vWCoord) {
     zerosPaddingW(kDst, vWCoord);
     zerosPaddingH(kDst, vHCoord, kDst);
 }
@@ -772,17 +678,8 @@ void GridSampleKernel<isa>::borderPadding(const Vmm& vCoordDst, const Vmm& vCoor
     if (vZeros.isInitialized()) {
         uni_vcmpps(vAux, vCoordDst, vZeros, 0x6);  // vCoord >= vZeros
     } else {
-        if (isa == x64::avx2) {
-            if (!vAux1.isInitialized()) {
-                vAux1 = getVmm();
-                vSub1F = vAux1;
-            }
-            uni_vpxor(vSub1F, vSub1F, vSub1F);
-            uni_vcmpps(vAux, vCoordDst, vSub1F, 0x6);  // vCoord >= vZeros
-        } else {
-            uni_vpxor(vAux, vAux, vAux);
-            uni_vcmpps(vAux, vCoordDst, vAux, 0x6);  // vCoord >= vZeros
-        }
+        uni_vpxor(vAux, vAux, vAux);
+        uni_vcmpps(vAux, vCoordDst, vAux, 0x6);  // vCoord >= vZeros
     }
     uni_vandps(vCoordDst, vCoordDst, vAux);
 }
@@ -843,12 +740,7 @@ void GridSampleKernel<isa>::reflectionPadding(const Vmm& vCoordDst, const Vmm& v
         // x' = abs(x) % D21 - D21
         static const unsigned absMask[8] =
             {0x7fffffff, 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x7fffffff, 0x7fffffff};
-        if (isa == x64::avx2) {
-            static const unsigned* absPtr = absMask + (reinterpret_cast<int64_t>(absMask) % 16) / sizeof(unsigned);
-            mov(rAux, reinterpret_cast<uintptr_t>(absPtr));
-        } else {
-            mov(rAux, reinterpret_cast<uintptr_t>(absMask));
-        }
+        mov(rAux, reinterpret_cast<uintptr_t>(absMask));
         uni_vandps(vCoordDst, vCoordOrigin, ptr[rAux]);  // abs(x)
 
         Vmm vMul2Sub1;
@@ -1024,9 +916,6 @@ void GridSampleKernel<x64::avx2>::bicubicCoefficients(const Vmm& vCoef, const Vm
         uni_vfnmadd132ps(vCoef, vCoef, vDDim);
     }
 }
-
-template <>
-
 
 template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2, AVX, SSE41
 void GridSampleKernel<isa>::nearestInterpolation(const Vmm& vWCoord, const Vmm& vHCoord, bool tail) {
@@ -1296,12 +1185,7 @@ void GridSampleKernel<isa>::bilinearInterpolation(const Vmm& vWCoord, const Vmm&
         {
             auto rAux = getReg64();
             static const float onesArr[8] = {1.F, 1.F, 1.F, 1.F, 1.F, 1.F, 1.F, 1.F};
-            if (isa == x64::avx2) {
-                static const float* onesPtr = onesArr + (reinterpret_cast<int64_t>(onesArr) % 16) / sizeof(float);
-                mov(rAux, reinterpret_cast<uintptr_t>(onesPtr));
-            } else {
-                mov(rAux, reinterpret_cast<uintptr_t>(onesArr));
-            }
+            mov(rAux, reinterpret_cast<uintptr_t>(onesArr));
             uni_vmovups(vAux, ptr[rAux]);
         }
         shift00 = vWRound;
@@ -1447,17 +1331,7 @@ void GridSampleKernel<isa>::bilinearInterpolation(const Vmm& vWCoord, const Vmm&
         }
 
         // q1 = -(v10 - dx * v10)
-        if (isa == x64::avx2) {
-            uni_vfmsub213ps(vQ1, vDX, vQ1);
-        } else {
-            uni_vmulps(vGatherMask, vQ1, vDX);
-            if (isa == x64::avx512_core) {
-                uni_vsubps(vQ1, vGatherMask, vQ1);
-            } else {
-                uni_vsubps(vGatherMask, vGatherMask, vQ1);
-                uni_vmovups(vQ1, vGatherMask);
-            }
-        }
+        uni_vfmsub213ps(vQ1, vDX, vQ1);
         uni_vfmsub231ps(vQ1, vAux, vDX);  // q1 = -q1 + dx * v11
         // Res = q0 + dy * (q1 - q0)
         uni_vsubps(vQ1, vQ1, vQ0);
@@ -1913,18 +1787,9 @@ void GridSampleKernel<isa>::dataTypeShiftPs2Dq(const Vmm& vDst, const Vmm& vSrc)
         return;
     }
 
-    if (isa == x64::avx512_core) {  // vpslld works just with XMM for AVX, so use vmulps for YMM
-        auto rAux = getReg64();
-        static const auto val = static_cast<float>(dataTypeSize);
-        static const float dataTypeSizeArr[8] = {val, val, val, val, val, val, val, val};
-        mov(rAux, reinterpret_cast<uintptr_t>(dataTypeSizeArr));
-        uni_vmulps(vDst, vSrc, ptr[rAux]);
-        uni_vcvtps2dq(vDst, vDst);
-    } else {
-        uni_vcvtps2dq(vDst, vSrc);
-        if (dataTypeSize > 1) {
-            uni_vpslld(vDst, vDst, dataTypeShift);  // multiply by source data type size.
-        }
+    uni_vcvtps2dq(vDst, vSrc);
+    if (dataTypeSize > 1) {
+        uni_vpslld(vDst, vDst, dataTypeShift);  // multiply by source data type size.
     }
 }
 
@@ -1952,20 +1817,9 @@ void GridSampleKernel<isa>::hwShiftPs2dq(const Vmm& vDst, const Vmm& vHCoord, co
         }
     }
 
-    if (isa == x64::avx512_core) {  // vpslld works just with XMM for AVX, so use vmulps for YMM
-        if (dataTypeSize > 1) {
-            auto rAux = getReg64();
-            const auto val = static_cast<float>(dataTypeSize);
-            static const float dataTypeSizeArr[8] = {val, val, val, val, val, val, val, val};
-            mov(rAux, reinterpret_cast<uintptr_t>(dataTypeSizeArr));
-            uni_vmulps(vDst, vDst, ptr[rAux]);
-        }
-        uni_vcvtps2dq(vDst, vDst);
-    } else {
-        uni_vcvtps2dq(vDst, vDst);
-        if (dataTypeSize > 1) {
-            uni_vpslld(vDst, vDst, dataTypeShift);  // multiply by source data type size.
-        }
+    uni_vcvtps2dq(vDst, vDst);
+    if (dataTypeSize > 1) {
+        uni_vpslld(vDst, vDst, dataTypeShift);  // multiply by source data type size.
     }
 }
 

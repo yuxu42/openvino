@@ -930,13 +930,6 @@ struct RDFTJitExecutor : public RDFTExecutor {
             if (primDesc) {
                 primDesc->setImplementationType(jit_avx2);
             }
-        } else if (mayiuse(cpu::x64::avx2)) {
-            rdftKernel = std::make_unique<jit_dft_kernel_f32<cpu::x64::avx2>>(isInverse, rdftType);
-            dftKernel = std::make_unique<jit_dft_kernel_f32<cpu::x64::avx2>>(isInverse, complex_to_complex);
-            vlen = cpu_isa_traits_t<cpu::x64::avx2>::vlen;
-            if (primDesc) {
-                primDesc->setImplementationType(jit_sse42);
-            }
         } else {
             OPENVINO_THROW("Can't create RDFT kernel");
         }

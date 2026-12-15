@@ -193,8 +193,7 @@ struct jit_uni_mvn_mean_variance_kernel_f32 : public jit_uni_mvn_mean_variance_k
             }
         }
 
-        size_t data_step =
-            (isa == cpu::x64::avx2 && jcp_.layout == MVNLayoutType::mvn_block) ? vector_step * 2 : vector_step;
+        size_t data_step = vector_step;
         src_stride = data_step * jcp_.src_data_size;
 
         load_pool_gpr_idxs = {static_cast<size_t>(reg_load_store_mask.getIdx()),
@@ -600,8 +599,7 @@ private:
         Xbyak::Reg64 reg_work_amount_bk = rdi;
         mov(reg_src_bk, reg_src);
         mov(reg_work_amount_bk, reg_work_amount);
-        int repeats =
-            (isa == cpu::x64::avx2) ? 2 : 1;  // block size is also 8 on cpu::x64::avx2 with two step process
+        int repeats = 1;
 
         auto reset_with_offset = [&](int offset) {
             add(reg_src_bk, offset * jcp_.src_data_size);
@@ -691,26 +689,9 @@ private:
 
             L(label_tails);
             {
-                Xbyak::Label label_sse_full_size;
-                if (isa == cpu::x64::avx2) {
-                    // on sse, first 4 could be done with vector manner
-                    cmp(reg_rt_shape, 4);
-                    jae(label_sse_full_size, T_NEAR);
-                }
-
                 worker_tails_unroll();
                 // exit directly if tails is done, for all platforms
                 jmp(label_exit, T_NEAR);
-
-                L(label_sse_full_size);
-                {
-                    worker_vector_unroll();
-                    save_result();
-                    sub(reg_rt_shape, 4);
-                    // exit directly if empty second half
-                    cmp(reg_rt_shape, 0);
-                    jbe(label_exit, T_NEAR);
-                }
             }
             L(label_end);
         }
@@ -1063,8 +1044,7 @@ struct jit_uni_mvn_kernel_f32 : public jit_uni_mvn_kernel, public jit_generator_
         mov(reg_rt_shape, ptr[reg_params + GET_OFF(rt_shape_size)]);
         mov(reg_oc_off, ptr[reg_params + GET_OFF(oc_off)]);
 
-        size_t data_step =
-            (isa == cpu::x64::avx2 && jcp_.layout == MVNLayoutType::mvn_block) ? vector_step * 2 : vector_step;
+        size_t data_step = vector_step;
         src_stride = data_step * jcp_.src_data_size;
         dst_stride = data_step * jcp_.dst_data_size;
 
@@ -1222,7 +1202,7 @@ private:
         // cover vector and tails on avx512, avx2
         // cover on sse, 2 part vector, first part vector and second part tails, first part tails
         Xbyak::Label label_exit;
-        int repeats = (isa == cpu::x64::avx2) ? 2 : 1;
+        int repeats = 1;
         for (int i = 0; i < repeats; i++) {
             if (i > 0) {
                 reset_with_offset(4);
@@ -1238,25 +1218,9 @@ private:
 
             L(label_tails);
             {
-                Xbyak::Label label_sse_full_size;
-                if (isa == cpu::x64::avx2) {
-                    // on sse, first 4 could be done with vector manner
-                    cmp(reg_rt_shape, 4);
-                    jae(label_sse_full_size, T_NEAR);
-                }
-
                 worker_tails_unroll();
                 // exit directly if tails is done, for all platforms
                 jmp(label_exit, T_NEAR);
-
-                L(label_sse_full_size);
-                {
-                    worker_mvn_vector_unroll(reg_work_amount);
-                    sub(reg_rt_shape, 4);
-                    // exit directly if empty second half
-                    cmp(reg_rt_shape, 0);
-                    jbe(label_exit, T_NEAR);
-                }
             }
             L(label_end);
         }

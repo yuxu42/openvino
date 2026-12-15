@@ -336,24 +336,10 @@ private:
             roi_pool_bilinear(c_blocks);
         }
 
-        if (isa == cpu::x64::avx2) {
-            add(reg_input, 4 * jpp_.src_prc.size());
-            add(reg_output, 4 * jpp_.dst_prc.size());
-
-            if (jpp_.alg == Algorithm::ROIPoolingMax) {
-                roi_pool_max(c_blocks);
-            } else {
-                roi_pool_bilinear(c_blocks);
-            }
-        }
         jmp(exit_label, T_NEAR);
 
         L(empty_roi_label);
         empty_roi(c_blocks);
-        if (isa == cpu::x64::avx2) {
-            add(reg_output, 4 * jpp_.dst_prc.size());
-            empty_roi(c_blocks);
-        }
 
         L(exit_label);
     }

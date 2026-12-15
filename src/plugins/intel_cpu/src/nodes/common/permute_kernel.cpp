@@ -191,8 +191,6 @@ PermuteKernel::PermuteKernel(const PermuteParams& params) : params(params) {
         permute_kernel = std::make_shared<jit_uni_permute_kernel_f32<cpu::x64::avx512_core>>(jcp);
     } else if (mayiuse(cpu::x64::avx2)) {
         permute_kernel = std::make_shared<jit_uni_permute_kernel_f32<cpu::x64::avx2>>(jcp);
-    } else if (mayiuse(cpu::x64::avx2)) {
-        permute_kernel = std::make_shared<jit_uni_permute_kernel_f32<cpu::x64::avx2>>(jcp);
     }
 #endif  // OPENVINO_ARCH_X86_64
 

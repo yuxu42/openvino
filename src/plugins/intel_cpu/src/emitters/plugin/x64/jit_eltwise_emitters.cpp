@@ -85,12 +85,7 @@ void jit_add_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs, const std
         }
     };
 
-    if (isa == x64::avx2) {
-        h->uni_vmovups(vmm_dst, vmm_src0);
-        uni_vadd(vmm_dst, vmm_dst, vmm_src1);
-    } else {
-        uni_vadd(vmm_dst, vmm_src0, vmm_src1);
-    }
+    uni_vadd(vmm_dst, vmm_src0, vmm_src1);
 }
 
 std::set<std::vector<element::Type>> jit_add_emitter::get_supported_precisions(
@@ -133,22 +128,6 @@ void jit_mul_add_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux0 = Vmm(aux_vec_idxs[0]);
     auto vmm_dst = Vmm(out_vec_idxs[0]);
 
-    auto uni_vfmadd231_xmm = [this](Xmm vmm_dst, Xmm vmm_src0, Xmm vmm_src1, Xmm vmm_src2) {
-        h->uni_vmovups(vmm_dst, vmm_src0);
-        switch (exec_prc_) {
-        case ov::element::f32: {
-            h->uni_vmulps(vmm_dst, vmm_dst, vmm_src1);
-            h->uni_vaddps(vmm_dst, vmm_dst, vmm_src2);
-        } break;
-        case ov::element::i32: {
-            h->uni_vpmulld(vmm_dst, vmm_dst, vmm_src1);
-            h->uni_vpaddd(vmm_dst, vmm_dst, vmm_src2);
-        } break;
-        default:
-            OV_CPU_JIT_EMITTER_THROW("Unsupported precision");
-        }
-    };
-
     auto uni_vfmadd231_vmm = [this, vmm_aux0](Vmm vmm_dst, Vmm vmm_src0, Vmm vmm_src1, Vmm vmm_src2) {
         switch (exec_prc_) {
         case ov::element::f32: {
@@ -183,11 +162,7 @@ void jit_mul_add_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
         }
     };
 
-    if (isa == x64::avx2) {
-        uni_vfmadd231_xmm(vmm_dst, vmm_src0, vmm_src1, vmm_src2);
-    } else {
-        uni_vfmadd231_vmm(vmm_dst, vmm_src0, vmm_src1, vmm_src2);
-    }
+    uni_vfmadd231_vmm(vmm_dst, vmm_src0, vmm_src1, vmm_src2);
 }
 
 size_t jit_mul_add_emitter::aux_vecs_count() const {
@@ -245,12 +220,7 @@ void jit_subtract_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
         }
     };
 
-    if (isa == x64::avx2) {
-        h->uni_vmovups(vmm_dst, vmm_src0);
-        uni_vsub(vmm_dst, vmm_dst, vmm_src1);
-    } else {
-        uni_vsub(vmm_dst, vmm_src0, vmm_src1);
-    }
+    uni_vsub(vmm_dst, vmm_src0, vmm_src1);
 }
 
 std::set<std::vector<element::Type>> jit_subtract_emitter::get_supported_precisions(
@@ -304,12 +274,7 @@ void jit_multiply_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
         }
     };
 
-    if (isa == x64::avx2) {
-        h->uni_vmovups(vmm_dst, vmm_src0);
-        uni_vmul(vmm_dst, vmm_dst, vmm_src1);
-    } else {
-        uni_vmul(vmm_dst, vmm_src0, vmm_src1);
-    }
+    uni_vmul(vmm_dst, vmm_src0, vmm_src1);
 }
 
 std::set<std::vector<element::Type>> jit_multiply_emitter::get_supported_precisions(
@@ -378,12 +343,7 @@ void jit_divide_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
         }
     };
 
-    if (isa == x64::avx2) {
-        h->uni_vmovups(vmm_dst, vmm_src0);
-        uni_vdiv(vmm_dst, vmm_dst, vmm_src1);
-    } else {
-        uni_vdiv(vmm_dst, vmm_src0, vmm_src1);
-    }
+    uni_vdiv(vmm_dst, vmm_src0, vmm_src1);
 }
 
 std::set<std::vector<element::Type>> jit_divide_emitter::get_supported_precisions(
@@ -510,24 +470,13 @@ void jit_floor_mod_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_dst = Vmm(out_vec_idxs[0]);
     auto vmm_aux0 = Vmm(aux_vec_idxs[0]);
 
-    if (isa == x64::avx2) {
-        if (vmm_dst.getIdx() != vmm_src0.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src0);
-        }
-        h->uni_vmovups(vmm_aux0, vmm_src0);
-        h->uni_vdivps(vmm_aux0, vmm_aux0, vmm_src1);
-        h->uni_vroundps(vmm_aux0, vmm_aux0, 1);  // rounding down
-        h->uni_vmulps(vmm_aux0, vmm_aux0, vmm_src1);
-        h->uni_vsubps(vmm_dst, vmm_dst, vmm_aux0);
-    } else {
-        if (vmm_dst.getIdx() != vmm_src0.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src0);
-        }
-        h->uni_vdivps(vmm_aux0, vmm_src0, vmm_src1);
-        h->uni_vroundps(vmm_aux0, vmm_aux0, 1);  // rounding down
-        h->uni_vmulps(vmm_aux0, vmm_aux0, vmm_src1);
-        h->uni_vsubps(vmm_dst, vmm_dst, vmm_aux0);
+    if (vmm_dst.getIdx() != vmm_src0.getIdx()) {
+        h->uni_vmovups(vmm_dst, vmm_src0);
     }
+    h->uni_vdivps(vmm_aux0, vmm_src0, vmm_src1);
+    h->uni_vroundps(vmm_aux0, vmm_aux0, 1);  // rounding down
+    h->uni_vmulps(vmm_aux0, vmm_aux0, vmm_src1);
+    h->uni_vsubps(vmm_dst, vmm_dst, vmm_aux0);
 }
 
 size_t jit_floor_mod_emitter::aux_vecs_count() const {
@@ -569,24 +518,13 @@ void jit_mod_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs, const std
     auto vmm_dst = Vmm(out_vec_idxs[0]);
     auto vmm_aux0 = Vmm(aux_vec_idxs[0]);
 
-    if (isa == x64::avx2) {
-        if (vmm_dst.getIdx() != vmm_src0.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src0);
-        }
-        h->uni_vmovups(vmm_aux0, vmm_src0);
-        h->uni_vdivps(vmm_aux0, vmm_aux0, vmm_src1);
-        h->uni_vroundps(vmm_aux0, vmm_aux0, 3);  // truncate
-        h->uni_vmulps(vmm_aux0, vmm_aux0, vmm_src1);
-        h->uni_vsubps(vmm_dst, vmm_dst, vmm_aux0);
-    } else {
-        if (vmm_dst.getIdx() != vmm_src0.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src0);
-        }
-        h->uni_vdivps(vmm_aux0, vmm_src0, vmm_src1);
-        h->uni_vroundps(vmm_aux0, vmm_aux0, 3);  // truncate
-        h->uni_vmulps(vmm_aux0, vmm_aux0, vmm_src1);
-        h->uni_vsubps(vmm_dst, vmm_dst, vmm_aux0);
+    if (vmm_dst.getIdx() != vmm_src0.getIdx()) {
+        h->uni_vmovups(vmm_dst, vmm_src0);
     }
+    h->uni_vdivps(vmm_aux0, vmm_src0, vmm_src1);
+    h->uni_vroundps(vmm_aux0, vmm_aux0, 3);  // truncate
+    h->uni_vmulps(vmm_aux0, vmm_aux0, vmm_src1);
+    h->uni_vsubps(vmm_dst, vmm_dst, vmm_aux0);
 }
 
 size_t jit_mod_emitter::aux_vecs_count() const {
@@ -639,14 +577,7 @@ void jit_maximum_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
         }
     };
 
-    if (isa == x64::avx2) {
-        if (vmm_src0.getIdx() != vmm_dst.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src0);
-        }
-        uni_vmax(vmm_dst, vmm_dst, vmm_src1);
-    } else {
-        uni_vmax(vmm_dst, vmm_src0, vmm_src1);
-    }
+    uni_vmax(vmm_dst, vmm_src0, vmm_src1);
 }
 
 std::set<std::vector<element::Type>> jit_maximum_emitter::get_supported_precisions(
@@ -700,14 +631,7 @@ void jit_minimum_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
         }
     };
 
-    if (isa == x64::avx2) {
-        if (vmm_src0.getIdx() != vmm_dst.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src0);
-        }
-        uni_vmin(vmm_dst, vmm_dst, vmm_src1);
-    } else {
-        uni_vmin(vmm_dst, vmm_src0, vmm_src1);
-    }
+    uni_vmin(vmm_dst, vmm_src0, vmm_src1);
 }
 
 std::set<std::vector<element::Type>> jit_minimum_emitter::get_supported_precisions(
@@ -763,14 +687,7 @@ void jit_squared_difference_emitter::emit_isa(const std::vector<size_t>& in_vec_
         }
     };
 
-    if (isa == x64::avx2) {
-        if (vmm_src0.getIdx() != vmm_dst.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src0);
-        }
-        uni_vsqdiff(vmm_dst, vmm_dst, vmm_src1);
-    } else {
-        uni_vsqdiff(vmm_dst, vmm_src0, vmm_src1);
-    }
+    uni_vsqdiff(vmm_dst, vmm_src0, vmm_src1);
 }
 
 std::set<std::vector<element::Type>> jit_squared_difference_emitter::get_supported_precisions(
@@ -876,13 +793,6 @@ void emit_powf(x64::jit_generator_t* h,
         // All live vector registers are already spilled; xmm0/xmm1 scalar arguments are preserved.
         h->uni_vzeroupper();
         h->call(h->rbp);
-        if (isa == x64::avx2) {
-            // libm selects its ISA independently of this emitter and may use AVX internally.
-            // Clear upper state again before the SSE41 emitter resumes legacy-SSE stores/restores;
-            // the scalar result in xmm0 is preserved. AVX2/AVX512 emitters resume with VEX/EVEX
-            // instructions, so they do not need this extra cleanup.
-            h->uni_vzeroupper();
-        }
         h->uni_vmovss(source, xmm0);
     }
 
@@ -1827,20 +1737,13 @@ void jit_power_static_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_aux0 = Vmm(aux_vec_idxs[0]);
 
     if (scale != 1.F || shift != 0.F) {
-        if (isa == x64::avx2) {
-            h->uni_vmovups(vmm_aux0, table_val("scale"));
-            h->uni_vmulps(vmm_aux0, vmm_aux0, vmm_src0);
+        if (vmm_dst.getIdx() != vmm_src0.getIdx()) {
             h->uni_vmovups(vmm_dst, table_val("shift"));
-            h->uni_vaddps(vmm_dst, vmm_dst, vmm_aux0);
+            h->uni_vfmadd231ps(vmm_dst, vmm_src0, table_val("scale"));
         } else {
-            if (vmm_dst.getIdx() != vmm_src0.getIdx()) {
-                h->uni_vmovups(vmm_dst, table_val("shift"));
-                h->uni_vfmadd231ps(vmm_dst, vmm_src0, table_val("scale"));
-            } else {
-                h->uni_vmovups(vmm_aux0, table_val("shift"));
-                h->uni_vfmadd231ps(vmm_aux0, vmm_src0, table_val("scale"));
-                h->uni_vmovups(vmm_dst, vmm_aux0);
-            }
+            h->uni_vmovups(vmm_aux0, table_val("shift"));
+            h->uni_vfmadd231ps(vmm_aux0, vmm_src0, table_val("scale"));
+            h->uni_vmovups(vmm_dst, vmm_aux0);
         }
     } else {
         if (vmm_dst.getIdx() != vmm_src0.getIdx()) {
@@ -1854,12 +1757,7 @@ void jit_power_static_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
 
         if (power < 0.F) {
             h->uni_vmovups(vmm_aux0, table_val("one"));
-            if (isa == x64::avx2) {
-                h->uni_vdivps(vmm_aux0, vmm_aux0, vmm_dst);
-                h->uni_vmovups(vmm_dst, vmm_aux0);
-            } else {
-                h->uni_vdivps(vmm_dst, vmm_aux0, vmm_dst);
-            }
+            h->uni_vdivps(vmm_dst, vmm_aux0, vmm_dst);
         }
     } else if (std::floor(power) == power && power != 0) {
         int64_t ipower = std::abs(static_cast<int64_t>(power)) - 1;
@@ -1876,12 +1774,7 @@ void jit_power_static_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
 
         if (power < 0.F) {
             h->uni_vmovups(vmm_aux0, table_val("one"));
-            if (isa == x64::avx2) {
-                h->uni_vdivps(vmm_aux0, vmm_aux0, vmm_dst);
-                h->uni_vmovups(vmm_dst, vmm_aux0);
-            } else {
-                h->uni_vdivps(vmm_dst, vmm_aux0, vmm_dst);
-            }
+            h->uni_vdivps(vmm_dst, vmm_aux0, vmm_dst);
         }
     } else {
         h->uni_vmovups(vmm_aux0, table_val("power"));
@@ -2380,7 +2273,7 @@ void jit_erfinv_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     OV_CPU_JIT_EMITTER_ASSERT(exec_prc_ == ov::element::f32, "Unsupported precision: ", exec_prc_);
     auto vmm_src = Vmm(in_vec_idxs[0]);
     auto vmm_dst = Vmm(out_vec_idxs[0]);
-    // aux0 is xmm0 for SSE41 (blend mask); free during main computation
+    // aux0 is a blend mask for avx2; free during main computation
     auto aux0 = Vmm(aux_vec_idxs[0]);
     auto aux1 = Vmm(aux_vec_idxs[1]);  // v → exponent → log(v) → w
     auto aux2 = Vmm(aux_vec_idxs[2]);  // log poly acc → r1 → r2
@@ -2459,12 +2352,6 @@ void jit_erfinv_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     } else if (isa == x64::avx2) {
         h->vcmpps(aux0, aux1, table_val("five"), _cmp_lt_os);
         h->uni_vblendvps(vmm_dst, aux4, aux3, aux0);
-    } else {
-        // SSE41: aux0 == xmm0 (guaranteed by JIT framework for SSE41)
-        h->uni_vmovups(aux0, aux1);
-        h->cmpps(aux0, table_val("five"), _cmp_lt_os);
-        h->uni_vmovups(vmm_dst, aux4);
-        h->blendvps(vmm_dst, aux3);  // implicit xmm0 (= aux0) as mask
     }
     h->uni_vmulps(vmm_dst, vmm_dst, aux5);
 
@@ -2484,10 +2371,6 @@ void jit_erfinv_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     } else if (isa == x64::avx2) {
         h->vcmpps(aux3, aux1, table_val("one"), _cmp_ge_os);
         h->uni_vblendvps(vmm_dst, vmm_dst, aux2, aux3);
-    } else {
-        h->uni_vmovups(aux0, aux1);
-        h->cmpps(aux0, table_val("one"), _cmp_ge_os);
-        h->blendvps(vmm_dst, aux2);  // implicit xmm0 (= aux0)
     }
     // gt1_mask = (abs_x > 1.0f), blend NaN
     h->uni_vmovups(aux4, table_val("qnan"));
@@ -2497,10 +2380,6 @@ void jit_erfinv_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     } else if (isa == x64::avx2) {
         h->vcmpps(aux3, aux1, table_val("one"), _cmp_gt_os);
         h->uni_vblendvps(vmm_dst, vmm_dst, aux4, aux3);
-    } else {
-        h->uni_vmovups(aux0, aux1);
-        h->cmpps(aux0, table_val("one"), _cmp_gt_os);
-        h->blendvps(vmm_dst, aux4);  // implicit xmm0 (= aux0)
     }
 }
 
@@ -2577,14 +2456,7 @@ void jit_is_finite_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     h->uni_vandps(vmm_src, vmm_src, table_val("inf"));
     h->uni_vcmpps(vmm_src, vmm_src, table_val("inf"), 0B00000100);  // NEq
 
-    if (isa == x64::avx2) {
-        h->uni_vandps(vmm_dst, vmm_src, table_val("one"));
-    } else {
-        if (vmm_src.getIdx() != vmm_dst.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src);
-        }
-        h->uni_vandps(vmm_dst, vmm_dst, table_val("one"));
-    }
+    h->uni_vandps(vmm_dst, vmm_src, table_val("one"));
 }
 
 void jit_is_finite_emitter::emit_impl(const std::vector<size_t>& in_vec_idxs,
@@ -2662,14 +2534,7 @@ void jit_is_inf_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
             h->uni_vpcmpeqd(vmm_src, vmm_src, table_val("inf_neg"));
         }
 
-        if (isa == x64::avx2) {
-            h->uni_vandps(vmm_dst, vmm_src, table_val("one"));
-        } else {
-            if (vmm_src.getIdx() != vmm_dst.getIdx()) {
-                h->uni_vmovups(vmm_dst, vmm_src);
-            }
-            h->uni_vandps(vmm_dst, vmm_dst, table_val("one"));
-        }
+        h->uni_vandps(vmm_dst, vmm_src, table_val("one"));
     } else {
         auto vmm_dst = Vmm(out_vec_idxs[0]);
         h->uni_vxorps(vmm_dst, vmm_dst, vmm_dst);
@@ -2717,14 +2582,7 @@ void jit_is_nan_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_dst = Vmm(out_vec_idxs[0]);
 
     h->uni_vcmpps(vmm_src, vmm_src, vmm_src, 0B00000100);
-    if (isa == x64::avx2) {
-        h->uni_vandps(vmm_dst, vmm_src, table_val("one"));
-    } else {
-        if (vmm_dst.getIdx() != vmm_src.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src);
-        }
-        h->uni_vandps(vmm_dst, vmm_dst, table_val("one"));
-    }
+    h->uni_vandps(vmm_dst, vmm_src, table_val("one"));
 }
 
 void jit_is_nan_emitter::emit_impl(const std::vector<size_t>& in_vec_idxs,
@@ -2765,11 +2623,8 @@ size_t jit_select_emitter::aux_vecs_count() const {
     if (host_isa_ == x64::avx512_core) {
         return 0;
     }
-    if (host_isa_ == x64::avx2) {  // tmp vec for mask
-        return 1;
-    }
-    // mask should be xmm0 on sse41 +  tmp vec for mask
-    return 2;
+    // tmp vec for mask
+    return 1;
 }
 
 void jit_select_emitter::emit_impl(const std::vector<size_t>& in_vec_idxs,
@@ -2842,12 +2697,7 @@ void jit_bitwise_and_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_src1 = Vmm(in_vec_idxs[1]);
     auto vmm_dst = Vmm(out_vec_idxs[0]);
 
-    if (isa == x64::avx2) {
-        if (vmm_dst.getIdx() != vmm_src0.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src0);
-        }
-        h->andps(vmm_dst, vmm_src1);
-    } else if (any_of(host_isa_, x64::avx2, x64::avx512_core)) {
+    if (any_of(host_isa_, x64::avx2, x64::avx512_core)) {
         h->vandps(vmm_dst, vmm_src0, vmm_src1);
     } else {
         OV_CPU_JIT_EMITTER_THROW("Unsupported ISA ", host_isa_);
@@ -2900,12 +2750,7 @@ void jit_bitwise_not_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_src = Vmm(in_vec_idxs[0]);
     auto vmm_dst = Vmm(out_vec_idxs[0]);
 
-    if (isa == x64::avx2) {
-        if (vmm_dst.getIdx() != vmm_src.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src);
-        }
-        h->andnps(vmm_dst, table_val("all_bits"));
-    } else if (any_of(host_isa_, x64::avx2, x64::avx512_core)) {
+    if (any_of(host_isa_, x64::avx2, x64::avx512_core)) {
         h->vandnps(vmm_dst, vmm_src, table_val("all_bits"));
     } else {
         OV_CPU_JIT_EMITTER_THROW("Unsupported ISA ", host_isa_);
@@ -2955,12 +2800,7 @@ void jit_bitwise_or_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
     auto vmm_src1 = Vmm(in_vec_idxs[1]);
     auto vmm_dst = Vmm(out_vec_idxs[0]);
 
-    if (isa == x64::avx2) {
-        if (vmm_dst.getIdx() != vmm_src0.getIdx()) {
-            h->uni_vmovups(vmm_dst, vmm_src0);
-        }
-        h->orps(vmm_dst, vmm_src1);
-    } else if (any_of(host_isa_, x64::avx2, x64::avx512_core)) {
+    if (any_of(host_isa_, x64::avx2, x64::avx512_core)) {
         h->vorps(vmm_dst, vmm_src0, vmm_src1);
     } else {
         OV_CPU_JIT_EMITTER_THROW("Unsupported ISA ", host_isa_);
@@ -3048,9 +2888,7 @@ void jit_abs_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs, const std
             h->uni_vandps(vmm_dst, vmm_src, table_val("positive_mask"));
             break;
         case ov::element::i32:
-            if (isa == x64::avx2) {
-                h->pabsd(vmm_dst, vmm_src);
-            } else if (any_of(host_isa_, x64::avx2, x64::avx512_core)) {
+            if (any_of(host_isa_, x64::avx2, x64::avx512_core)) {
                 h->vpabsd(vmm_dst, vmm_src);
             } else {
                 OV_CPU_JIT_EMITTER_THROW("Unsupported ISA ", host_isa_);
@@ -3061,12 +2899,7 @@ void jit_abs_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs, const std
         }
     };
 
-    if (isa == x64::avx2) {
-        h->uni_vmovups(vmm_dst, vmm_src);
-        uni_vpabsd(vmm_dst, vmm_dst);
-    } else {
-        uni_vpabsd(vmm_dst, vmm_src);
-    }
+    uni_vpabsd(vmm_dst, vmm_src);
 }
 
 std::set<std::vector<element::Type>> jit_abs_emitter::get_supported_precisions(
@@ -3135,10 +2968,6 @@ void jit_clamp_emitter::emit_isa(const std::vector<size_t>& in_vec_idxs,
 
     if (exec_prc_ != ov::element::i32) {
         OV_CPU_JIT_EMITTER_THROW("Unsupported precision");
-    }
-    if (isa == x64::avx2 && vmm_src0.getIdx() != vmm_dst.getIdx()) {
-        h->uni_vmovups(vmm_dst, vmm_src0);
-        vmm_src0 = vmm_dst;
     }
     h->uni_vpmaxsd(vmm_dst, vmm_src0, table_val("min"));
     h->uni_vpminsd(vmm_dst, vmm_dst, table_val("max"));

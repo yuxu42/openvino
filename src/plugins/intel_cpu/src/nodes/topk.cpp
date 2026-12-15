@@ -1338,11 +1338,6 @@ private:
         {
             load(reg_src, vmm_val(0), vector_step, 0);
             uni_vmovdqu(vmm_idx(0), table_bubble_seq_idx(0));
-            if (isa == cpu::x64::avx2) {
-                load(reg_src, vmm_val(1), vector_step, 4 * jcp_.data_size);
-                uni_vmovdqu(vmm_idx(1), table_bubble_seq_idx(4));
-                swap_vector(vmm_val(0), vmm_idx(0), vmm_val(1), vmm_idx(1));
-            }
 
             Xbyak::Label topk_iter_label;
             Xbyak::Label topk_iter_end_label;
@@ -1357,12 +1352,6 @@ private:
                 load(reg_aux, vmm_val(1), vector_step);
                 table_to_vmm(vmm_idx(1), reg_bubble_seq_idx, reg_i, 0, sizeof(int));
                 swap_vector(vmm_val(0), vmm_idx(0), vmm_val(1), vmm_idx(1));
-                if (isa == cpu::x64::avx2) {
-                    add(reg_aux, 4 * jcp_.data_size);
-                    load(reg_aux, vmm_val(1), vector_step);
-                    table_to_vmm(vmm_idx(1), reg_bubble_seq_idx, reg_i, 4, sizeof(int));
-                    swap_vector(vmm_val(0), vmm_idx(0), vmm_val(1), vmm_idx(1));
-                }
 
                 add(reg_i, jcp_.blk_size);
                 jmp(topk_iter_label, T_NEAR);
