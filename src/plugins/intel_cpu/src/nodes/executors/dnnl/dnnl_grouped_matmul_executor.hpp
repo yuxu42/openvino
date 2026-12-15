@@ -4,11 +4,13 @@
 
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+#include <memory>
 #include <oneapi/dnnl/dnnl.hpp>
 
 #include "cpu_memory.h"
 #include "cpu_types.h"
-#include "nodes/executors/dnnl/dnnl_inner_product_gemm.hpp"
 #include "nodes/executors/executor.hpp"
 #include "nodes/executors/grouped_matmul_config.hpp"
 #include "nodes/executors/memory_arguments.hpp"
@@ -16,8 +18,21 @@
 
 namespace ov::intel_cpu {
 
+// GroupedMatMul on top of oneDNN matmul: every group is an independent [rows, K] x [K, N] matmul over its
+// own slice of the repacked weights (and, for compressed weights, its own slice of the scales / zero points).
 class GroupedMatMulDnnlExecutor : public Executor {
 public:
+    // How a weights decompression parameter (scales or zero points) is described to oneDNN
+    enum class DecompKind : uint8_t {
+        none,     // no such parameter
+        scalar,   // a single value for the whole [K, N] weights of a group (mask 0)
+        grouped,  // one value per (K group, N): [groups, N] per group
+    };
+    struct DecompInfo {
+        DecompKind kind = DecompKind::none;
+        size_t groups = 0;  // number of K groups, meaningful for DecompKind::grouped only
+    };
+
     static bool supports(const GroupedMatMulConfig& config);
 
     GroupedMatMulDnnlExecutor(const GroupedMatMulAttrs& attrs,
@@ -29,20 +44,28 @@ public:
     [[nodiscard]] impl_desc_type implType() const override;
 
 private:
-    using InnerProductPtr = utils::InnerProductPtr;
+    struct MatMulKey;
+    class MatMul;
+    using MatMulPtr = std::shared_ptr<MatMul>;
 
-    // The inner_product for a group of `rows` rows, taken from the runtime cache and created on
+    // The matmul for a group of `rows` rows, taken from the runtime cache and created on
     // first use. See the comment on the definition for why this happens during execute().
-    InnerProductPtr impl_for(Dim rows);
+    MatMulPtr impl_for(Dim rows);
 
     ExecutorContext::CPtr m_context;
 
+    // Weights repacked to [G, (blocked K x N)] in the layout the M = 1 primitive chose, and the decompression
+    // parameters prepared as [G, groups, N] (grouped) or [G, 1] (scalar). Scales are f32, zero points s32.
     MemoryPtr m_weights_memory;
     MemoryPtr m_scales_memory;
     MemoryPtr m_zp_memory;
 
-    utils::InnerProductKey m_key_template;
+    // Everything of the primitive key except the number of rows
+    dnnl::memory::desc m_weights_md;  // concrete [K, N] layout chosen by oneDNN
     dnnl::memory::data_type m_src_data_type = dnnl::memory::data_type::undef;
+    dnnl::memory::data_type m_dst_data_type = dnnl::memory::data_type::undef;
+    DecompInfo m_scales_info;
+    DecompInfo m_zp_info;
     dnnl::memory::dim m_K = 0;
 
     // true for the 3D x 3D form: mat_a is [G, M, K] and every group owns exactly M rows.

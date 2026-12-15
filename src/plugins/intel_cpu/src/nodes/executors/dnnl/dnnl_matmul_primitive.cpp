@@ -231,7 +231,9 @@ static DnnlPrimitiveAttrs createPrimitiveAttrs(const MatMulAttrs& attrs,
                                 dims,
                                 dims.size() - 1,
                                 isINT8,
-                                1 << 0,
+                                // per-channel (per-N) weight scales: matmul weights are [..., K, N], so the mask has to
+                                // select the last dim (the old fork treated mask 1 as "per OC" regardless of rank)
+                                1 << (dims.size() - 1),
                                 memory,
                                 outputDataType,
                                 attrs.dqScales);
