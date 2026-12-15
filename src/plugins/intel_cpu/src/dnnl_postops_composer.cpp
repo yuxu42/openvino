@@ -766,6 +766,17 @@ static MemoryPtr prepackDecompressionParams(const MemoryCPtr& paramsPtr,
     return dstMem;
 }
 
+static MemoryPtr makeMatMulDecompressionParams(const MemoryPtr& params, const dnnl::engine& engine) {
+    const auto& dims = params->getStaticDims();
+    OPENVINO_ASSERT(dims.size() == 2U, "Matmul decompression params must be rank 2");
+    const DnnlBlockedMemoryDesc desc(Shape({dims[1], dims[0]}),
+                                     DnnlExtensionUtils::ElementTypeToDataType(params->getDesc().getPrecision()),
+                                     dnnl::memory::format_tag::ab);
+    auto result = std::make_shared<Memory>(engine, desc);
+    std::memcpy(result->getData(), params->getData(), params->getSize());
+    return result;
+}
+
 static dnnl::memory::dims getGroupDims(const VectorDims& weiDims, const VectorDims& scaleDims) {
     if (all_of(1U, scaleDims[0], scaleDims[1])) {
         return {};
@@ -808,7 +819,7 @@ void DnnlPostOpsComposer::appendDecompressionScales(const MemoryCPtr& scales_ptr
     auto mask = getMask(weiDims, groupDims);
 
     attr.set_scales(DNNL_ARG_WEIGHTS, mask, groupDims, DnnlExtensionUtils::ElementTypeToDataType(dstPrecision));
-    cpuArgs[DNNL_ARG_ATTR_SCALES | DNNL_ARG_WEIGHTS] = std::move(scaleMem);
+    cpuArgs[DNNL_ARG_ATTR_SCALES | DNNL_ARG_WEIGHTS] = makeMatMulDecompressionParams(scaleMem, engine);
     dnnlArgs[DNNL_ARG_ATTR_SCALES | DNNL_ARG_WEIGHTS] =
         cpuArgs[DNNL_ARG_ATTR_SCALES | DNNL_ARG_WEIGHTS]->getPrimitive();
 }
@@ -826,8 +837,9 @@ void DnnlPostOpsComposer::appendDecompressionZeroPoints(const MemoryCPtr& zero_p
     auto mask = getMask(weiDims, groupDims);
 
     attr.set_zero_points(DNNL_ARG_WEIGHTS, mask, groupDims, DnnlExtensionUtils::ElementTypeToDataType(dstPrecision));
-    cpuArgs[DNNL_ARG_ATTR_ZERO_POINTS | DNNL_ARG_WEIGHTS] = zeroPointsMem;
-    dnnlArgs[DNNL_ARG_ATTR_ZERO_POINTS | DNNL_ARG_WEIGHTS] = zeroPointsMem->getPrimitive();
+    cpuArgs[DNNL_ARG_ATTR_ZERO_POINTS | DNNL_ARG_WEIGHTS] = makeMatMulDecompressionParams(zeroPointsMem, engine);
+    dnnlArgs[DNNL_ARG_ATTR_ZERO_POINTS | DNNL_ARG_WEIGHTS] =
+        cpuArgs[DNNL_ARG_ATTR_ZERO_POINTS | DNNL_ARG_WEIGHTS]->getPrimitive();
 }
 
 void DnnlPostOpsComposer::appendDecompressionScalesLegacy(const MemoryCPtr& scales_ptr,

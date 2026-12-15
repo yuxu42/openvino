@@ -168,7 +168,6 @@ DnnlMemoryDescPtr DnnlMatMulPrimitive::makeTransposedWeightDescriptor(const Dnnl
                                                                       const DnnlMemoryDescPtr& dstDesc,
                                                                       const MatMulAttrs& attrs) {
     OPENVINO_ASSERT(attrs.constantWeights, "DnnlMatmulExecutor: constant weights are expected");
-
     auto getDims = [](const dnnl::memory::desc& desc, const bool transpose) {
         auto dims = desc.get_dims();
         if (transpose) {
@@ -178,12 +177,12 @@ DnnlMemoryDescPtr DnnlMatMulPrimitive::makeTransposedWeightDescriptor(const Dnnl
         return dims;
     };
 
-    auto getFormat = [](const size_t rank, const bool transpose) {
+    auto getFormat = [](const size_t rank, const bool strided) {
         switch (rank) {
         case 2:
-            return transpose ? dnnl::memory::format_tag::ab : dnnl::memory::format_tag::ba;
+            return strided ? dnnl::memory::format_tag::ba : dnnl::memory::format_tag::ab;
         case 3:
-            return transpose ? dnnl::memory::format_tag::abc : dnnl::memory::format_tag::acb;
+            return strided ? dnnl::memory::format_tag::acb : dnnl::memory::format_tag::abc;
         default:
             OPENVINO_THROW("DnnlMatmulExecutor: unsupported weights rank: ", rank);
         }
@@ -201,13 +200,15 @@ DnnlMemoryDescPtr DnnlMatMulPrimitive::makeTransposedWeightDescriptor(const Dnnl
      * - dnnl mamtul is used as MatMul executor with transposeB equal to true. This case is just theoretical since
      *   currently we always convert MatMul operation with constant second input to FullyConnected operation.
      */
-    const bool transpose = attrs.fcSemantic ? attrs.weightsNonTransposed : attrs.transposeB;
-    const auto format = getFormat(weiDesc.get_ndims(), transpose);
+    const bool transpose = attrs.fcSemantic ? !attrs.weightsNonTransposed : attrs.transposeB;
+    const auto format = getFormat(weiDesc.get_ndims(), !attrs.fcSemantic && transpose);
     const auto transposedWeiDesc = dnnl::memory::desc{wDims, wDataType, format};
+    const auto dstDims = dstDesc->getDnnlDesc().get_dims();
+    // oneDNN cannot always reshape an already transposed blocked descriptor, even when the dimensions are unchanged.
+    // Only reshape to broadcast the weight view for a higher-rank activation.
+    const auto sourceWeiDesc = wDims == dstDims ? transposedWeiDesc : transposedWeiDesc.reshape(dstDims);
 
-    const auto reshapedWeiDesc = transposedWeiDesc.reshape(dstDesc->getDnnlDesc().get_dims());
-
-    return DnnlExtensionUtils::makeDescriptor(reshapedWeiDesc);
+    return DnnlExtensionUtils::makeDescriptor(sourceWeiDesc);
 }
 
 static DnnlPrimitiveAttrs createPrimitiveAttrs(const MatMulAttrs& attrs,
@@ -247,11 +248,10 @@ static DnnlPrimitiveAttrs createPrimitiveAttrs(const MatMulAttrs& attrs,
             dnnlpoc.appendDecompressionScales(it->second, !weightsNonTransposed, dstPrc, normWeiDims);
         }
         if (auto it = memory.find(ARG_WEI | ARG_ATTR_ZERO_POINTS); it != memory.end()) {
-            // TODO: clarify oneDNN requirements on ZP precision
-            auto zp = it->second;
-            auto zpPrc = zp->getPrecision();
-            auto dstPrc = any_of(zpPrc, i32, i8, u8, i4, u4) ? zpPrc : i32;
-            dnnlpoc.appendDecompressionZeroPoints(zp, !weightsNonTransposed, dstPrc, normWeiDims);
+            dnnlpoc.appendDecompressionZeroPoints(it->second,
+                                                  !weightsNonTransposed,
+                                                  ov::element::i32,
+                                                  normWeiDims);
         }
     }
 
@@ -299,8 +299,8 @@ static dnnl::matmul::primitive_desc createDescriptorInternalAsFc(const dnnl::mem
     const auto outDims = normalizeToRank(outputDesc.get_dims(), maxRank);
     weiDims = normalizeToRank(weiDims, maxRank);
 
-    const dnnl::memory::desc inputsDesc = inputDesc.reshape(inpDims);
-    const dnnl::memory::desc outputsDesc = outputDesc.reshape(outDims);
+    const dnnl::memory::desc inputsDesc = inputDesc.get_dims() == inpDims ? inputDesc : inputDesc.reshape(inpDims);
+    const dnnl::memory::desc outputsDesc = outputDesc.get_dims() == outDims ? outputDesc : outputDesc.reshape(outDims);
     auto newBiasDesc = !biasDesc.is_zero() ? biasDesc.reshape(biaDims) : biasDesc;
 
     auto idt = inputDesc.get_data_type();
