@@ -90,8 +90,9 @@ public:
         auto scale_shape = key.scale_shape;
         auto zp_shape = key.zp_shape;
 
-        const auto K = weights_md.get_dims()[1];
-        const auto N = weights_md.get_dims()[0];
+        const bool concrete_weights = weights_md.get_format_kind() != dnnl::memory::format_kind::any;
+        const auto K = weights_md.get_dims()[concrete_weights ? 0 : 1];
+        const auto N = weights_md.get_dims()[concrete_weights ? 1 : 0];
         const auto M = src_md.get_dims()[0];
 
         if (!scale_shape.empty()) {
@@ -125,8 +126,8 @@ public:
             m_attr.set_fpmath_mode(dnnl::fpmath_mode::any, true);
         }
 
-        auto matmul_weights_md =
-            dnnl::memory::desc(dnnl::memory::dims({K, N}), weights_md.get_data_type(), dnnl::memory::format_tag::any);
+        auto matmul_weights_md = concrete_weights ? weights_md
+            : dnnl::memory::desc(dnnl::memory::dims({K, N}), weights_md.get_data_type(), dnnl::memory::format_tag::any);
         auto matmul_prim_desc = dnnl::matmul::primitive_desc(eng,
                                                               m_input_md,
                                                               matmul_weights_md,
@@ -268,13 +269,11 @@ Dim normalizeM(Dim M) {
 // ---- GatherMatmulDnnlExecutor -----------------------------------------------
 
 dnnl::memory::desc makeBiasMd(dnnl::memory::dim N, const MemoryPtr& biasMem) {
-    if (!biasMem || biasMem->getDesc().empty()) {
-        return {};
-    }
-    const auto bias_precision = biasMem->getDesc().getPrecision();
-    return dnnl::memory::desc(dnnl::memory::dims({N}),
-                              DnnlExtensionUtils::ElementTypeToDataType(bias_precision),
-                              dnnl::memory::format_tag::a);
+    if (!biasMem || biasMem->getDesc().empty()) return {};
+    if (biasMem->getStaticDims().back() != static_cast<size_t>(N)) return {};
+    return dnnl::memory::desc({1, N},
+            DnnlExtensionUtils::ElementTypeToDataType(biasMem->getDesc().getPrecision()),
+            dnnl::memory::format_tag::ab);
 }
 }  // namespace
 
@@ -535,7 +534,7 @@ bool GatherMatmulDnnlExecutor::update(const MemoryArgs& memory) {
     const auto& dstShape = dstMem->getStaticDims();
 
     m_tmpInputDesc = creatorsMap.at(LayoutType::ncsp)->createSharedDesc(srcPrc, Shape({M, srcShape[2]}));
-    m_tmpOutputDesc = creatorsMap.at(LayoutType::ncsp)->createSharedDesc(srcPrc, Shape({M, dstShape[2]}));
+    m_tmpOutputDesc = creatorsMap.at(LayoutType::ncsp)->createSharedDesc(dstMem->getDesc().getPrecision(), Shape({M, dstShape[2]}));
 
     const size_t srcSize = rnd_up(m_tmpInputDesc->getCurrentMemSize(), 64);
     const size_t totalSize = srcSize + m_tmpOutputDesc->getCurrentMemSize();
@@ -557,6 +556,9 @@ bool GatherMatmulDnnlExecutor::update(const MemoryArgs& memory) {
             scale_shape.push_back(fullScaleDims[0]);
         } else {
             scale_shape.assign(fullScaleDims.begin() + 1, fullScaleDims.end());
+            const auto output_n = static_cast<size_t>(dstShape[2]);
+            if (scale_shape.size() == 2 && scale_shape[0] != output_n && scale_shape[1] == output_n)
+                std::swap(scale_shape[0], scale_shape[1]);
         }
     }
     if (m_zpMemory) {
@@ -565,12 +567,15 @@ bool GatherMatmulDnnlExecutor::update(const MemoryArgs& memory) {
             zp_shape.push_back(fullZpDims[0]);
         } else {
             zp_shape.assign(fullZpDims.begin() + 1, fullZpDims.end());
+            const auto output_n = static_cast<size_t>(dstShape[2]);
+            if (zp_shape.size() == 2 && zp_shape[0] != output_n && zp_shape[1] == output_n)
+                std::swap(zp_shape[0], zp_shape[1]);
         }
     }
 
     MatMulKey key{src_md,
                   weights_md,
-                  makeBiasMd(static_cast<dnnl::memory::dim>(weights_md.get_dims()[0]), memory.at(ARG_BIAS)),
+                  makeBiasMd(static_cast<dnnl::memory::dim>(dstShape[2]), memory.at(ARG_BIAS)),
                   scale_shape,
                   zp_shape};
     const auto& eng = m_context->getEngine();
