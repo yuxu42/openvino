@@ -769,11 +769,22 @@ static MemoryPtr prepackDecompressionParams(const MemoryCPtr& paramsPtr,
 static MemoryPtr makeMatMulDecompressionParams(const MemoryPtr& params, const dnnl::engine& engine) {
     const auto& dims = params->getStaticDims();
     OPENVINO_ASSERT(dims.size() == 2U, "Matmul decompression params must be rank 2");
-    const DnnlBlockedMemoryDesc desc(Shape({dims[1], dims[0]}),
+    const size_t rows = dims[0];
+    const size_t cols = dims[1];
+    const size_t elementSize = params->getDesc().getPrecision().size();
+    const DnnlBlockedMemoryDesc desc(Shape({cols, rows}),
                                      DnnlExtensionUtils::ElementTypeToDataType(params->getDesc().getPrecision()),
                                      dnnl::memory::format_tag::ab);
     auto result = std::make_shared<Memory>(engine, desc);
-    std::memcpy(result->getData(), params->getData(), params->getSize());
+    const auto* src = params->getDataAs<const uint8_t>();
+    auto* dst = result->getDataAs<uint8_t>();
+    for (size_t row = 0; row < rows; ++row) {
+        for (size_t col = 0; col < cols; ++col) {
+            std::memcpy(dst + (col * rows + row) * elementSize,
+                        src + (row * cols + col) * elementSize,
+                        elementSize);
+        }
+    }
     return result;
 }
 
@@ -814,10 +825,7 @@ void DnnlPostOpsComposer::appendDecompressionScales(const MemoryCPtr& scales_ptr
         return;
     }
 
-    // Decompression inputs use OV's [N, groups] order regardless of whether the
-    // packed weights were represented as [N, K] or [K, N]. oneDNN matmul
-    // addresses weight parameters as [groups, N].
-    auto scaleMem = prepackDecompressionParams(scales_ptr, true, dstPrecision, engine);
+    auto scaleMem = prepackDecompressionParams(scales_ptr, false, dstPrecision, engine);
     auto groupDims = getGroupDims(weiDims, scaleMem->getStaticDims());
     auto mask = getMask(weiDims, groupDims);
 
@@ -835,7 +843,7 @@ void DnnlPostOpsComposer::appendDecompressionZeroPoints(const MemoryCPtr& zero_p
         return;
     }
 
-    auto zeroPointsMem = prepackDecompressionParams(zero_points_ptr, true, dstPrecision, engine);
+    auto zeroPointsMem = prepackDecompressionParams(zero_points_ptr, false, dstPrecision, engine);
     auto groupDims = getGroupDims(weiDims, zeroPointsMem->getStaticDims());
     auto mask = getMask(weiDims, groupDims);
 
