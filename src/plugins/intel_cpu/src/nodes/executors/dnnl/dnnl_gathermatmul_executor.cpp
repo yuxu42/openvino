@@ -123,7 +123,9 @@ public:
                    dnnl::memory::data_type::s8,
                    dnnl::memory::data_type::u8,
                    dnnl::memory::data_type::s4,
-                   dnnl::memory::data_type::u4)) {
+                   dnnl::memory::data_type::u4,
+                   dnnl::memory::data_type::u2,
+                   dnnl::memory::data_type::u3)) {
             m_attr.set_fpmath_mode(dnnl::fpmath_mode::any, true);
         }
 
@@ -399,7 +401,26 @@ GatherMatmulDnnlExecutor::GatherMatmulDnnlExecutor([[maybe_unused]] const Gather
             for (size_t k = 0; k < static_cast<size_t>(K); ++k) {
                 const auto src_offset = (g * static_cast<size_t>(N) + n) * static_cast<size_t>(K) + k;
                 const auto dst_offset = (g * static_cast<size_t>(K) + k) * static_cast<size_t>(N) + n;
-                if (weights_precision.bitwidth() == 4U) {
+                if (any_of(weights_precision, ov::element::u2, ov::element::u3)) {
+                    // u2/u3 are densely bit-packed (LSB-first), the element index defines the bit position
+                    const size_t bw = weights_precision.bitwidth();
+                    const uint32_t mask = (1U << bw) - 1U;
+                    const size_t src_bit = src_offset * bw;
+                    uint32_t bits = weights_data[src_bit >> 3U];
+                    if ((src_bit & 7U) + bw > 8U) {
+                        bits |= static_cast<uint32_t>(weights_data[(src_bit >> 3U) + 1U]) << 8U;
+                    }
+                    const uint32_t value = (bits >> (src_bit & 7U)) & mask;
+                    const size_t dst_bit = dst_offset * bw;
+                    const size_t dst_shift = dst_bit & 7U;
+                    transposed_data[dst_bit >> 3U] = static_cast<uint8_t>(
+                        (transposed_data[dst_bit >> 3U] & ~(mask << dst_shift)) | (value << dst_shift));
+                    if (dst_shift + bw > 8U) {
+                        const auto hi_shift = 8U - dst_shift;
+                        transposed_data[(dst_bit >> 3U) + 1U] = static_cast<uint8_t>(
+                            (transposed_data[(dst_bit >> 3U) + 1U] & ~(mask >> hi_shift)) | (value >> hi_shift));
+                    }
+                } else if (weights_precision.bitwidth() == 4U) {
                     const auto src_row_bytes = (static_cast<size_t>(K) + 1U) / 2U;
                     const auto dst_row_bytes = (static_cast<size_t>(N) + 1U) / 2U;
                     const auto src_byte = (g * static_cast<size_t>(N) + n) * src_row_bytes + k / 2U;
@@ -482,6 +503,16 @@ GatherMatmulDnnlExecutor::GatherMatmulDnnlExecutor([[maybe_unused]] const Gather
                 }
                 if (zp_precision == ov::element::u8) {
                     return static_cast<int32_t>(zpMem->getDataAs<const uint8_t>()[index]);
+                }
+                if (any_of(zp_precision, ov::element::u2, ov::element::u3)) {
+                    const size_t bw = zp_precision.bitwidth();
+                    const size_t bit = index * bw;
+                    const auto* bytes = zpMem->getDataAs<const uint8_t>();
+                    uint32_t bits = bytes[bit >> 3U];
+                    if ((bit & 7U) + bw > 8U) {
+                        bits |= static_cast<uint32_t>(bytes[(bit >> 3U) + 1U]) << 8U;
+                    }
+                    return static_cast<int32_t>((bits >> (bit & 7U)) & ((1U << bw) - 1U));
                 }
                 if (any_of(zp_precision, ov::element::i4, ov::element::u4)) {
                     const auto byte = zpMem->getDataAs<const uint8_t>()[index / 2];
