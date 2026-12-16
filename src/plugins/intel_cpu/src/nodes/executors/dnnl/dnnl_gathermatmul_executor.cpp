@@ -418,12 +418,15 @@ GatherMatmulDnnlExecutor::GatherMatmulDnnlExecutor([[maybe_unused]] const Gather
         }
     }
 
+    // The transposed copy is a temporary: its address must not become a key of the shared weights cache
+    // (another node, e.g. up after gate, can get the same address), so the repacked weights stay in the node's
+    // private cache only.
     m_weightsMemory = utils::prepareWeightsMemory(transposedWeightsDesc,
                                                   targetWeightsDesc,
                                                   transposedWeightsMemory,
                                                   eng,
                                                   cache,
-                                                  context->getWeightsCache(),
+                                                  nullptr,
                                                   context->getPrivateWeightCache(),
                                                   threadPool);
 

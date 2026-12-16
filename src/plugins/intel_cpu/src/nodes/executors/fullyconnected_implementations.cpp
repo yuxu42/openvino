@@ -426,22 +426,7 @@ const std::vector<ExecutorImplementation<FCAttrs>>& getImplementations() {
             OperationType::MatMul,
             // supports
             []([[maybe_unused]] const FCConfig& config) -> bool {
-                CPU_DEBUG_CAP_ENABLE(
-                    if (getEnvBool("OV_CPU_ENABLE_DNNL_MAMTUL_FOR_FC")) {
-                        return true;
-                    })
-                VERIFY(dnnlMatMulSupportedPrecision(config), UNSUPPORTED_SRC_WEI_PRECISIONS);
-                if (config.attrs.sparseWeights ||
-                    DnnlMatMulPrimitive::useWeightsDecompressionImpl(srcType(config), weiType(config))) {
-                    return true;
-                }
-                // fp8 decompression uses rank-2 [OC, IC] weights
-                if (any_of(weiType(config), f8e4m3, f8e5m2)) {
-                    VERIFY(weiRank(config) == 2U, UNSUPPORTED_WEI_RANK);
-                    return true;
-                }
-                VERIFY(weiRank(config) == 3U, UNSUPPORTED_WEI_RANK);
-                VERIFY(weiDims(config)[0] > 1, UNSUPPORTED_WEI_RANK);
+                // FullyConnected is migrated from oneDNN inner product to oneDNN matmul: always accept
                 return true;
             },
             // createOptimalConfig
