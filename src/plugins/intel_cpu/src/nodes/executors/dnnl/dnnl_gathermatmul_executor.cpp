@@ -53,6 +53,7 @@ struct MatMulKey {
     dnnl::memory::desc bias_md;
     VectorDims scale_shape;
     VectorDims zp_shape;
+    dnnl::memory::data_type dst_dt = dnnl::memory::data_type::undef;
 
     [[nodiscard]] size_t hash() const {
         using namespace dnnl::impl;
@@ -64,12 +65,13 @@ struct MatMulKey {
         seed = hash_combine(seed, get_md_hash(*bias_md.get()));
         seed = get_vector_hash(seed, scale_shape);
         seed = get_vector_hash(seed, zp_shape);
+        seed = hash_combine(seed, static_cast<int>(dst_dt));
         return seed;
     }
 
     bool operator==(const MatMulKey& rhs) const {
         return src_md == rhs.src_md && weights_md == rhs.weights_md && bias_md == rhs.bias_md &&
-               scale_shape == rhs.scale_shape && zp_shape == rhs.zp_shape;
+               scale_shape == rhs.scale_shape && zp_shape == rhs.zp_shape && dst_dt == rhs.dst_dt;
     }
 };
 
@@ -113,8 +115,7 @@ public:
         }
 
         m_input_md = src_md;
-        m_output_md =
-            dnnl::memory::desc(dnnl::memory::dims({M, N}), src_md.get_data_type(), dnnl::memory::format_tag::ab);
+        m_output_md = dnnl::memory::desc({M, N}, key.dst_dt, dnnl::memory::format_tag::ab);
 
         const auto& bias_md = key.bias_md;
 
@@ -352,7 +353,8 @@ GatherMatmulDnnlExecutor::GatherMatmulDnnlExecutor([[maybe_unused]] const Gather
                                   DnnlExtensionUtils::ElementTypeToDataType(weights_precision),
                                   dnnl::memory::format_tag::any);
 
-    MatMulKey key{src_md, weights_md, makeBiasMd(N, memory.at(ARG_BIAS)), scale_shape, zp_shape};
+    MatMulKey key{src_md, weights_md, makeBiasMd(N, memory.at(ARG_BIAS)), scale_shape, zp_shape,
+                  DnnlExtensionUtils::ElementTypeToDataType(memory.at(ARG_DST)->getDesc().getPrecision())};
 
     const auto& eng = context->getEngine();
     const auto threadPool = context->getThreadPool();
@@ -577,7 +579,8 @@ bool GatherMatmulDnnlExecutor::update(const MemoryArgs& memory) {
                   weights_md,
                   makeBiasMd(static_cast<dnnl::memory::dim>(dstShape[2]), memory.at(ARG_BIAS)),
                   scale_shape,
-                  zp_shape};
+                  zp_shape,
+                  DnnlExtensionUtils::ElementTypeToDataType(dstMem->getDesc().getPrecision())};
     const auto& eng = m_context->getEngine();
     const auto threadPool = m_context->getThreadPool();
     auto cache = m_context->getRuntimeCache();
@@ -632,6 +635,7 @@ void GatherMatmulDnnlExecutor::execute(const MemoryArgs& memory) {
             OPENVINO_ASSERT(m_tmpOutputDesc, "Temporary output memory desc is not created");
 
             const auto element_size = m_tmpInputDesc->getPrecision().size();
+            const auto dst_element_size = m_tmpOutputDesc->getPrecision().size();
             const auto K_size = m_tmpInputDesc->getShape().getStaticDims()[1];
             const auto M_size = m_tmpInputDesc->getShape().getStaticDims()[0];
             const auto N_size = dstMem->getStaticDims()[2];
@@ -677,7 +681,7 @@ void GatherMatmulDnnlExecutor::execute(const MemoryArgs& memory) {
                     const auto row_id = gather_idx_map[gather_axis_index * M + m].first;
                     const auto batch_index = gather_idx_map[gather_axis_index * M + m].second;
                     auto* dst_row = dst_offset(batch_index, row_id);
-                    std::memcpy(dst_row, src_row, N_size * element_size);
+                    std::memcpy(dst_row, src_row, N_size * dst_element_size);
                 });
             }
         } else {
