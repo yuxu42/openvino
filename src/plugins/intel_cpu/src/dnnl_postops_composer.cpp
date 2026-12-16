@@ -756,11 +756,19 @@ static MemoryPtr prepackDecompressionParams(const MemoryCPtr& paramsPtr,
     auto dstMem = std::make_shared<Memory>(engine, dstMemoryDesc);
     auto srcFormat = needTranspose ? dnnl::memory::format_tag::oi : dnnl::memory::format_tag::io;
 
-    DnnlBlockedMemoryDesc srcMemoryDesc(
-        dstShape,
-        DnnlExtensionUtils::ElementTypeToDataType(paramsPtr->getDescPtr()->getPrecision()),
-        srcFormat);
-    auto srcMem = std::make_shared<Memory>(engine, srcMemoryDesc, paramsPtr->getData());
+    auto srcPrc = paramsPtr->getDescPtr()->getPrecision();
+    const void* srcData = paramsPtr->getData();
+    // u2/u3 are densely bit-packed and oneDNN rejects memory descriptors whose strides are not a multiple of the
+    // storage unit (e.g. [OC, G] with G % 8 != 0), so unpack such parameters to u8 beforehand.
+    std::vector<uint8_t> unpacked;
+    if (any_of(srcPrc, ov::element::u2, ov::element::u3)) {
+        unpacked.resize(OC * G);
+        cpu_convert(srcData, unpacked.data(), srcPrc, ov::element::u8, OC * G);
+        srcData = unpacked.data();
+        srcPrc = ov::element::u8;
+    }
+    DnnlBlockedMemoryDesc srcMemoryDesc(dstShape, DnnlExtensionUtils::ElementTypeToDataType(srcPrc), srcFormat);
+    auto srcMem = std::make_shared<Memory>(engine, srcMemoryDesc, srcData);
 
     dstMem->load(*srcMem, true, false);
     return dstMem;
