@@ -764,6 +764,9 @@ void FullyConnected::needSplitMemoryForTensorParallel() {
         // dst
         memory[ARG_DST] = getDstMemoryAtPort(0);
         tp_cfg.cached_dst = split_horizontal(context->getEngine(), dst, -1, tp_cfg.w_rank, tp_cfg.w_size, false);
+        // the executor must be configured with the split dst (N is split together with the weights),
+        // otherwise the matmul primitive sees dst N != weights N during executor creation
+        memory[ARG_DST] = tp_cfg.cached_dst;
 
         if (auto it = memory.find(ARG_DST | ARG_ATTR_SCALES); it != memory.end()) {
             it->second = split_horizontal(context->getEngine(), it->second, 0, tp_cfg.w_rank, tp_cfg.w_size);
