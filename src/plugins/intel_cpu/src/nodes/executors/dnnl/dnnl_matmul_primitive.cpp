@@ -184,6 +184,8 @@ DnnlMemoryDescPtr DnnlMatMulPrimitive::makeTransposedWeightDescriptor(const Dnnl
             return transpose ? dnnl::memory::format_tag::ab : dnnl::memory::format_tag::ba;
         case 3:
             return transpose ? dnnl::memory::format_tag::abc : dnnl::memory::format_tag::acb;
+        case 4:
+            return transpose ? dnnl::memory::format_tag::abcd : dnnl::memory::format_tag::abdc;
         default:
             OPENVINO_THROW("DnnlMatmulExecutor: unsupported weights rank: ", rank);
         }
