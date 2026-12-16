@@ -300,6 +300,7 @@ void GatedResidualDnnlExecutor::createProjections(const GatedResidualAttrs& attr
         p.matmul_attrs.postOps = spec.post_ops;
         p.matmul_attrs.constantWeights = true;
         p.matmul_attrs.fcSemantic = true;
+        p.matmul_attrs.weightsPhysicallyTransposed = m_weights_compressed;
         p.matmul_attrs.dynamicQuantizationGroupSize = attrs.dynamic_quantization_group_size;
 
         const auto weights = memory.at(gatedResidualSrcArg(spec.weights));

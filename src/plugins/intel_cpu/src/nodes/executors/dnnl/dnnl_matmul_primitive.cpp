@@ -201,7 +201,9 @@ DnnlMemoryDescPtr DnnlMatMulPrimitive::makeTransposedWeightDescriptor(const Dnnl
      * - dnnl mamtul is used as MatMul executor with transposeB equal to true. This case is just theoretical since
      *   currently we always convert MatMul operation with constant second input to FullyConnected operation.
      */
-    const bool transpose = attrs.fcSemantic ? attrs.weightsNonTransposed : attrs.transposeB;
+    const bool transpose = attrs.fcSemantic
+                               ? attrs.weightsNonTransposed || attrs.weightsPhysicallyTransposed
+                               : attrs.transposeB;
     const auto format = getFormat(weiDesc.get_ndims(), transpose);
     const auto transposedWeiDesc = dnnl::memory::desc{wDims, wDataType, format};
 
