@@ -1082,7 +1082,7 @@ bool DnnlConvolutionPrimitive::isNspcAvailable(const ConvConfig& config) {
     }
 
     if (!ov::with_cpu_x86_avx()) {
-        // SSE41 nspc convolutions do not support ic and oc tails yet
+        // nspc convolutions do not support ic and oc tails yet
         // the blocked implementation is faster than gemm
         if ((IC % 8) || (OC % 8)) {
             return false;

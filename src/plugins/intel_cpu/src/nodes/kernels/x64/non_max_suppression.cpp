@@ -335,7 +335,7 @@ void NonMaxSuppression<isa>::suppressed_by_iou(bool is_scalar) {
             uni_vpextrd(reg_temp_32, Xbyak::Xmm(vmm_temp4.getIdx()), 0);
             test(reg_temp_32, reg_temp_32);
         } else {
-            uni_vtestps(vmm_temp4, vmm_temp4);  // ptest: bitwise check if all zeros, on sse41
+            uni_vtestps(vmm_temp4, vmm_temp4);  // ptest: bitwise check if all zeros
         }
     }
 }

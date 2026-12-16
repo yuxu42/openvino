@@ -2148,7 +2148,7 @@ void MVN::MVNJitExecutor::exec(const uint8_t* src_data,
                                const VectorDims& shape5d,
                                const CpuParallelPtr& cpu_parallel) {
     OPENVINO_ASSERT(mvn_mean_kernel && (!mvnAttrs.normalizeVariance_ || mvn_variance_kernel) && mvn_kernel,
-                    "MVN layer doesn't create kernel to execute on sse41 above platform.");
+                    "MVN layer doesn't create kernel to execute on avx2 above platform.");
     if (mvnAttrs.layout == MVNLayoutType::mvn_planar) {
         mvn_pln(src_data, dst_data, post_ops_data_, shape5d, cpu_parallel);
     } else if (mvnAttrs.layout == MVNLayoutType::mvn_by_channel) {

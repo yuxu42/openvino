@@ -2254,7 +2254,7 @@ void Interpolate::initSupportedPrimitiveDescriptors() {
         if (!ov::with_cpu_x86_sse42() || interpAttrs.mode == InterpolateMode::linear) {
             pushDesc(LayoutType::ncsp, ref, false);
         } else {
-            // blk and by_channel JIT kernel on sse41 or above machine
+            // blk and by_channel JIT kernel on avx2 or above machine
             if (dataRank == 4 || (dataRank == 5 && interpAttrs.mode != InterpolateMode::cubic)) {
                 if (ov::with_cpu_x86_avx512_core()) {
                     if (interpAttrs.NCHWAsNHWC) {

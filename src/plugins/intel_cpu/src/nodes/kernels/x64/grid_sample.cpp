@@ -169,7 +169,7 @@ void GridSampleKernel<x64::avx512_core>::initVectors() {
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX2, AVX, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX2
 void GridSampleKernel<isa>::initVectors() {
     auto rAux = getReg64();
 
@@ -236,7 +236,7 @@ void GridSampleKernel<isa>::initVectors() {
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2, AVX, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2
 void GridSampleKernel<isa>::process() {
     regWorkAmount = getReg64();
 
@@ -274,7 +274,7 @@ void GridSampleKernel<isa>::process() {
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2, AVX, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2
 void GridSampleKernel<isa>::spatialLoop() {
     auto vHCoord = getVmm();
     auto vWCoord = getVmm();
@@ -302,7 +302,7 @@ void GridSampleKernel<isa>::spatialLoop() {
     tail();
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2, AVX, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2
 void GridSampleKernel<isa>::interpolation(const Vmm& vWCoord, const Vmm& vHCoord, bool tail) {
     if (jcp.interpolationMode == GridSampleInterpolationMode::BILINEAR) {
         bilinearInterpolation(vWCoord, vHCoord, tail);
@@ -313,7 +313,7 @@ void GridSampleKernel<isa>::interpolation(const Vmm& vWCoord, const Vmm& vHCoord
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2, AVX, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2
 void GridSampleKernel<isa>::tail() {
     Xbyak::Label lEnd;
     cmp(regWorkAmount, 0);
@@ -485,7 +485,7 @@ void GridSampleKernel<x64::avx2>::getTailCoordinates(const Vmm& vHCoord, const V
     L(lEnd);
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2, AVX, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2
 void GridSampleKernel<isa>::denormalizeRawCoordinates(const Vmm& vWCoord, const Vmm& vHCoord) {
     if (jcp.alignCorners) {
         if (vWDenormCoefF.isInitialized()) {
@@ -643,7 +643,7 @@ void GridSampleKernel<x64::avx512_core>::borderPadding(const Vmm& vCoordDst, con
     vrangeps(vCoordDst, vCoordDst, vZeros, 0x1);  // vWCoord < vZeros
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX2, AVX, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX2
 void GridSampleKernel<isa>::borderPadding(const Vmm& vCoordDst, const Vmm& vCoordOrigin, const coord dim) {
     auto rAux = getReg64();
     auto vAux = getVmm();
@@ -728,7 +728,7 @@ void GridSampleKernel<x64::avx512_core>::reflectionPadding(const Vmm& vCoordDst,
     uni_vmovups(vCoordDst | kAux, vAux);
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX2, AVX, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX2
 void GridSampleKernel<isa>::reflectionPadding(const Vmm& vCoordDst, const Vmm& vCoordOrigin, const coord dim) {
     auto rAux = getReg64();
     auto vAux0 = getVmm();
@@ -917,7 +917,7 @@ void GridSampleKernel<x64::avx2>::bicubicCoefficients(const Vmm& vCoef, const Vm
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2, AVX, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX512, AVX2
 void GridSampleKernel<isa>::nearestInterpolation(const Vmm& vWCoord, const Vmm& vHCoord, bool tail) {
     const auto& vSrcShift = vWCoord;
     const auto& vAux = vHCoord;
@@ -1142,7 +1142,7 @@ void GridSampleKernel<x64::avx512_core>::bilinearInterpolation(const Vmm& vWCoor
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX2, AVX, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX2
 void GridSampleKernel<isa>::bilinearInterpolation(const Vmm& vWCoord, const Vmm& vHCoord, bool tail) {
     auto vWRound = getVmm();
     auto vHRound = getVmm();
@@ -1514,7 +1514,7 @@ void GridSampleKernel<x64::avx512_core>::bicubicInterpolation(const Vmm& vWCoord
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX2, AVX, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX2
 void GridSampleKernel<isa>::bicubicInterpolation(const Vmm& vWCoord, const Vmm& vHCoord, bool tail) {
     auto vHTop = getVmm();
     auto vWLeft = getVmm();
