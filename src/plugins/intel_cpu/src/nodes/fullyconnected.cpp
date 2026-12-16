@@ -71,9 +71,24 @@ ov::element::TypeVector FullyConnected::getSupportedCompressedWeightsTypes() {
 
     bool useMatmulPrim = true;  // FullyConnected is migrated from oneDNN inner product to oneDNN matmul
 
+#if defined(OPENVINO_ARCH_X86_64)
+    if (useMatmulPrim) {
+        // Weights types which dnnl::matmul can decompress (see DnnlMatMulPrimitive::useWeightsDecompressionImpl)
+        return {Type_t::u8,
+                Type_t::i8,
+                Type_t::u4,
+                Type_t::i4,
+                Type_t::f4e2m1,
+                Type_t::u2,
+                Type_t::u3,
+                Type_t::f8e4m3,
+                Type_t::f8e5m2};
+    }
+#else
     if (useMatmulPrim) {
         return {Type_t::u8, Type_t::i8};
     }
+#endif
 #if defined(OPENVINO_ARCH_X86_64)
     return {Type_t::u8,
             Type_t::i8,
@@ -218,6 +233,19 @@ bool FullyConnected::isSupportedCompressedOperation([[maybe_unused]] const std::
 
         if (IC % group_size != 0 || group_size < 4 || OC == 1) {
             return false;
+        }
+
+        if (useMatmulPrim) {
+            // oneDNN matmul accepts K-groups of the scales / zero points only if they are a multiple of 16 (or span
+            // the whole K); otherwise the primitive can't be created, so keep the weights decompressed in the graph.
+            if (group_size != IC && group_size % 16 != 0) {
+                return false;
+            }
+            // The dense bit-packed u3 / u2 weights need N to be a multiple of 8 / 4 in oneDNN matmul
+            if ((weightsPrecision == ov::element::u3 && OC % 8 != 0) ||
+                (weightsPrecision == ov::element::u2 && OC % 4 != 0)) {
+                return false;
+            }
         }
 
         // 3D weights decompression is not supported due to the oneDNN limitations.

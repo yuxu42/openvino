@@ -158,7 +158,7 @@ static const TypeMapping dnnlMatMulTypeMapping {
     {{_u8 | _i8, _i8, _u8|_i8|_i32|_bf16|_f16|_f32|_dynamic, _u8|_i8|_i32|_bf16|_f16|_f32}, {bypass(), bypass(), bypass(),  bypass()}},
     {{_u8 | _i8, _i8, _any, _any},                            {bypass(), bypass(), just<f32>(), just<f32>()}},
     // compresses int weights
-    {{_f32 | _bf16 | _f16, _u8 | _i8 | _nf4 | _u4 | _i4 | _f4e2m1 | _u2, _any, _any},
+    {{_f32 | _bf16 | _f16, _u8 | _i8 | _nf4 | _u4 | _i4 | _f4e2m1 | _u2 | _u3, _any, _any},
                                                                  {bypass(), bypass(), use<0>(), use<0>()}},
     // fp8 weights are decompressed inside the matmul kernel
     {{_bf16, _f8e4m3 | _f8e5m2, _any, _any},                  {bypass(), bypass(), use<0>(), use<0>()},
@@ -201,7 +201,7 @@ static const TypeMapping dnnlMatMulTypeMapping {
         return DnnlMatMulPrimitive::useWeightsDecompressionImpl(srcType(config), weiType(config));
     }
     // support compressed integer weights through oneDNN matmul decompression
-    if (any_of(srcType(config), f32, f16, bf16) && any_of(weiType(config), u8, i8, u4, i4)) {
+    if (any_of(srcType(config), f32, f16, bf16) && any_of(weiType(config), u8, i8, u4, i4, f4e2m1, u2, u3)) {
         return DnnlMatMulPrimitive::useWeightsDecompressionImpl(srcType(config), weiType(config));
     }
     // support integer type quantization matmul
