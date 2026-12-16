@@ -814,7 +814,10 @@ void DnnlPostOpsComposer::appendDecompressionScales(const MemoryCPtr& scales_ptr
         return;
     }
 
-    auto scaleMem = prepackDecompressionParams(scales_ptr, needTranspose, dstPrecision, engine);
+    // Decompression inputs use OV's [N, groups] order regardless of whether the
+    // packed weights were represented as [N, K] or [K, N]. oneDNN matmul
+    // addresses weight parameters as [groups, N].
+    auto scaleMem = prepackDecompressionParams(scales_ptr, true, dstPrecision, engine);
     auto groupDims = getGroupDims(weiDims, scaleMem->getStaticDims());
     auto mask = getMask(weiDims, groupDims);
 
@@ -832,7 +835,7 @@ void DnnlPostOpsComposer::appendDecompressionZeroPoints(const MemoryCPtr& zero_p
         return;
     }
 
-    auto zeroPointsMem = prepackDecompressionParams(zero_points_ptr, needTranspose, dstPrecision, engine);
+    auto zeroPointsMem = prepackDecompressionParams(zero_points_ptr, true, dstPrecision, engine);
     auto groupDims = getGroupDims(weiDims, zeroPointsMem->getStaticDims());
     auto mask = getMask(weiDims, groupDims);
 

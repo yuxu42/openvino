@@ -168,6 +168,7 @@ DnnlMemoryDescPtr DnnlMatMulPrimitive::makeTransposedWeightDescriptor(const Dnnl
                                                                       const DnnlMemoryDescPtr& dstDesc,
                                                                       const MatMulAttrs& attrs) {
     OPENVINO_ASSERT(attrs.constantWeights, "DnnlMatmulExecutor: constant weights are expected");
+
     auto getDims = [](const dnnl::memory::desc& desc, const bool transpose) {
         auto dims = desc.get_dims();
         if (transpose) {
@@ -177,12 +178,12 @@ DnnlMemoryDescPtr DnnlMatMulPrimitive::makeTransposedWeightDescriptor(const Dnnl
         return dims;
     };
 
-    auto getFormat = [](const size_t rank, const bool strided) {
+    auto getFormat = [](const size_t rank, const bool transpose) {
         switch (rank) {
         case 2:
-            return strided ? dnnl::memory::format_tag::ba : dnnl::memory::format_tag::ab;
+            return transpose ? dnnl::memory::format_tag::ab : dnnl::memory::format_tag::ba;
         case 3:
-            return strided ? dnnl::memory::format_tag::acb : dnnl::memory::format_tag::abc;
+            return transpose ? dnnl::memory::format_tag::abc : dnnl::memory::format_tag::acb;
         default:
             OPENVINO_THROW("DnnlMatmulExecutor: unsupported weights rank: ", rank);
         }
@@ -200,15 +201,13 @@ DnnlMemoryDescPtr DnnlMatMulPrimitive::makeTransposedWeightDescriptor(const Dnnl
      * - dnnl mamtul is used as MatMul executor with transposeB equal to true. This case is just theoretical since
      *   currently we always convert MatMul operation with constant second input to FullyConnected operation.
      */
-    const bool transpose = attrs.fcSemantic ? !attrs.weightsNonTransposed : attrs.transposeB;
-    const auto format = getFormat(weiDesc.get_ndims(), !attrs.fcSemantic && transpose);
+    const bool transpose = attrs.fcSemantic ? attrs.weightsNonTransposed : attrs.transposeB;
+    const auto format = getFormat(weiDesc.get_ndims(), transpose);
     const auto transposedWeiDesc = dnnl::memory::desc{wDims, wDataType, format};
-    const auto dstDims = dstDesc->getDnnlDesc().get_dims();
-    // oneDNN cannot always reshape an already transposed blocked descriptor, even when the dimensions are unchanged.
-    // Only reshape to broadcast the weight view for a higher-rank activation.
-    const auto sourceWeiDesc = wDims == dstDims ? transposedWeiDesc : transposedWeiDesc.reshape(dstDims);
 
-    return DnnlExtensionUtils::makeDescriptor(sourceWeiDesc);
+    const auto reshapedWeiDesc = transposedWeiDesc.reshape(dstDesc->getDnnlDesc().get_dims());
+
+    return DnnlExtensionUtils::makeDescriptor(reshapedWeiDesc);
 }
 
 static DnnlPrimitiveAttrs createPrimitiveAttrs(const MatMulAttrs& attrs,
