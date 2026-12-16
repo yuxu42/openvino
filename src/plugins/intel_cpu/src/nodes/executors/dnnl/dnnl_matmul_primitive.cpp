@@ -301,7 +301,15 @@ static dnnl::matmul::primitive_desc createDescriptorInternalAsFc(const dnnl::mem
     weiDims = normalizeToRank(weiDims, maxRank);
 
     const dnnl::memory::desc inputsDesc = inputDesc.get_dims() == inpDims ? inputDesc : inputDesc.reshape(inpDims);
-    const dnnl::memory::desc outputsDesc = outputDesc.get_dims() == outDims ? outputDesc : outputDesc.reshape(outDims);
+    auto correctedOutDims = outDims;
+    if (correctedOutDims.size() > 2 && correctedOutDims.back() != weiDims.back()) {
+        correctedOutDims.back() = weiDims.back();
+    }
+    const dnnl::memory::desc outputsDesc = outputDesc.get_dims() == correctedOutDims
+                                             ? outputDesc
+                                             : dnnl::memory::desc(correctedOutDims,
+                                                                  outputDesc.get_data_type(),
+                                                                  dnnl::memory::format_tag::abc);
     auto newBiasDesc = !biasDesc.is_zero() ? biasDesc.reshape(biaDims) : biasDesc;
 
     auto idt = inputDesc.get_data_type();
