@@ -69,61 +69,47 @@ namespace ov::intel_cpu::node {
 ov::element::TypeVector FullyConnected::getSupportedCompressedWeightsTypes() {
     using ov::element::Type_t;
 
-    bool useMatmulPrim = true;  // FullyConnected is migrated from oneDNN inner product to oneDNN matmul
-
 #if defined(OPENVINO_ARCH_X86_64)
-    if (useMatmulPrim) {
-        // Weights types which dnnl::matmul can decompress (see DnnlMatMulPrimitive::useWeightsDecompressionImpl)
-        return {Type_t::u8,
-                Type_t::i8,
-                Type_t::u4,
-                Type_t::i4,
-                Type_t::f4e2m1,
-                Type_t::u2,
-                Type_t::u3,
-                Type_t::f8e4m3,
-                Type_t::f8e5m2};
-    }
-#else
-    if (useMatmulPrim) {
-        return {Type_t::u8, Type_t::i8};
-    }
-#endif
-#if defined(OPENVINO_ARCH_X86_64)
+    // Weights types which dnnl::matmul can decompress (see DnnlMatMulPrimitive::useWeightsDecompressionImpl)
     return {Type_t::u8,
             Type_t::i8,
             Type_t::u4,
             Type_t::i4,
-            Type_t::nf4,
             Type_t::f4e2m1,
             Type_t::u2,
             Type_t::u3,
             Type_t::f8e4m3,
             Type_t::f8e5m2};
-#elif defined(OV_CPU_WITH_KLEIDIAI)
+#else
+    bool useMatmulPrim = true;  // Preserve the existing non-x64 selection policy.
+    if (useMatmulPrim) {
+        return {Type_t::u8, Type_t::i8};
+    }
+#if defined(OV_CPU_WITH_KLEIDIAI)
     // Symmetric weight-only compression uses i4. Asymmetric groupwise
     // compression exported by Optimum uses u4 weights plus u4 zero-points.
     return {Type_t::i8, Type_t::i4, Type_t::u4};
 #else
     return {};
 #endif
+#endif
 }
 
 ov::element::TypeVector FullyConnected::getSupportedCompressedActivationsTypes() {
     using ov::element::Type_t;
 
-    bool useMatmulPrim = true;  // FullyConnected is migrated from oneDNN inner product to oneDNN matmul
-
+#if defined(OPENVINO_ARCH_X86_64)
+    return {Type_t::f32, Type_t::f16};
+#else
+    bool useMatmulPrim = true;  // Preserve the existing non-x64 selection policy.
     if (useMatmulPrim) {
         return {Type_t::f32, Type_t::f16};
     }
-#if defined(OPENVINO_ARCH_X86_64)
-    // f16 is accepted only for fp8 weights, see isSupportedCompressedOperation()
-    return {Type_t::f32, Type_t::bf16, Type_t::f16};
-#elif defined(OV_CPU_WITH_KLEIDIAI)
+#if defined(OV_CPU_WITH_KLEIDIAI)
     return {Type_t::f32};
 #else
     return {};
+#endif
 #endif
 }
 
@@ -210,13 +196,6 @@ bool FullyConnected::isSupportedCompressedOperation([[maybe_unused]] const std::
             return IC >= 4 && OC != 1;
         }
 
-        bool useMatmulPrim = true;  // FullyConnected is migrated from oneDNN inner product to oneDNN matmul
-        // At the moment there is no implementation supporting integer weights decompression with f16 input
-        // (subject to change once we completely switch to dnnl::matmul).
-        if (!useMatmulPrim && op->get_input_element_type(DATA) == ov::element::f16) {
-            return false;
-        }
-
         if (ov::with_cpu_x86_avx512_core_amx() && config.inferencePrecision == ov::element::bf16) {
             // OneDNN AMX IP implementation has limited shapes support due to performance considerations. As a
             // current solution conditions below are copied from OneDNN to make sure correct IP impl will be
@@ -235,17 +214,15 @@ bool FullyConnected::isSupportedCompressedOperation([[maybe_unused]] const std::
             return false;
         }
 
-        if (useMatmulPrim) {
-            // oneDNN matmul accepts K-groups of the scales / zero points only if they are a multiple of 16 (or span
-            // the whole K); otherwise the primitive can't be created, so keep the weights decompressed in the graph.
-            if (group_size != IC && group_size % 16 != 0) {
-                return false;
-            }
-            // The dense bit-packed u3 / u2 weights need N to be a multiple of 8 / 4 in oneDNN matmul
-            if ((weightsPrecision == ov::element::u3 && OC % 8 != 0) ||
-                (weightsPrecision == ov::element::u2 && OC % 4 != 0)) {
-                return false;
-            }
+        // oneDNN matmul accepts K-groups of the scales / zero points only if they are a multiple of 16 (or span
+        // the whole K); otherwise the primitive can't be created, so keep the weights decompressed in the graph.
+        if (group_size != IC && group_size % 16 != 0) {
+            return false;
+        }
+        // The dense bit-packed u3 / u2 weights need N to be a multiple of 8 / 4 in oneDNN matmul
+        if ((weightsPrecision == ov::element::u3 && OC % 8 != 0) ||
+            (weightsPrecision == ov::element::u2 && OC % 4 != 0)) {
+            return false;
         }
 
         // 3D weights decompression is not supported due to the oneDNN limitations.

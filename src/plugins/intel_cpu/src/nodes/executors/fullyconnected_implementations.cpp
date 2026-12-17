@@ -187,27 +187,6 @@ static const TypeMapping dnnlMatMulTypeMapping {
     return config.attrs.postOps.empty();
 }
 
-[[maybe_unused]] static inline bool dnnlMatMulSupportedPrecision(const FCConfig& config) {
-    // support regular float type matmul
-    if (any_of(srcType(config), f32, f16, bf16) && any_of(weiType(config), f32, f16, bf16)) {
-        return true;
-    }
-    // i32 can be up converted to f32
-    if (any_of(srcType(config), i32) && any_of(weiType(config), i32)) {
-        return true;
-    }
-    // bf16/f16 activations with fp8 weights decompression
-    if (any_of(weiType(config), f8e4m3, f8e5m2)) {
-        return DnnlMatMulPrimitive::useWeightsDecompressionImpl(srcType(config), weiType(config));
-    }
-    // support compressed integer weights through oneDNN matmul decompression
-    if (any_of(srcType(config), f32, f16, bf16) && any_of(weiType(config), u8, i8, u4, i4, f4e2m1, u2, u3)) {
-        return DnnlMatMulPrimitive::useWeightsDecompressionImpl(srcType(config), weiType(config));
-    }
-    // support integer type quantization matmul
-    return any_of(srcType(config), u8, i8) && any_of(weiType(config), u8, i8);
-}
-
 struct CreateOptimalConfigDefault {
     std::optional<ConvConfig> operator()(const ConvConfig& config) const {
         return createOptimalConfigCommon(config, dnnlMatMulTypeMapping, dnnlFCLayoutConfig, fcMappingNotation);

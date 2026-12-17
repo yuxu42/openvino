@@ -60,7 +60,7 @@ static const TypeMapping dnnlGroupedMatMulTypeMapping {
     // {src, wei, offsets, dst}                                  pt<src, wei, offsets, dst>
     // float precision paths
     {{_bf16, _bf16, _any, _bf16 | _f32},                        {bypass(), bypass(), just<i32>(), bypass()}},
-    // oneDNN inner_product does not support mixed bf16/f32 or bf16/f16: align weights precision to src
+    // Keep the existing bf16 mapping: align floating-point weights precision to src
     {{_bf16, _f16 | _f32, _any, _bf16 | _f32},                  {bypass(), use<0>(), just<i32>(), bypass()}},
     {{_f32,  _f32,         _any, _f32},                         {bypass(), bypass(), just<i32>(), bypass()}},
     // compresses float weights which do not match input data precision
