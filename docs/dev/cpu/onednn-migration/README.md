@@ -17,6 +17,7 @@ Related PRs:
 - [OpenVINO experimental integration PR #6](https://github.com/yuxu42/openvino/pull/6): code migration, focused cleanup validation and remaining issues.
 - [oneDNN feature-request RFC #2](https://github.com/yuxu42/oneDNN/pull/2): **documentation-only**, requests plus per-test and TPOT measurement data. It is not an implementation PR.
 - [oneDNN implementation PR #3](https://github.com/yuxu42/oneDNN/pull/3): **real code**, dense u2/u3 N tails and packed-u2 zero-point conversion, including descriptor/reorder hardening. Independently reviewed for an experimental draft; standalone correctness and OV native G1 integration verified with218 approved exceptions. Broad/model reruns and formalG5 remain pending. No TPOT fix claim.
+- [oneDNN implementation PR #4](https://github.com/yuxu42/oneDNN/pull/4): **real code**, pre-quantized s8/u8 activations with dense u2/u3 weights on grouped AMX. Independently reviewed, 540 reference/1952 correctness cases including matched small-shape fallbacks. Not yet in the OV pointer; no fused source quantization or TPOT claim.
 - [Migration agents/skills](https://github.com/yuxu42/oneDNN-migration-agents): orchestration and explicit exception policy.
 
 ## Snapshot identities
