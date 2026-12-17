@@ -1,0 +1,56 @@
+# oneDNN Matmul implementation requests and status
+
+The full request/evidence bundle is submitted as [oneDNN fork RFC #2](https://github.com/yuxu42/oneDNN/pull/2), with [the request document](https://github.com/yuxu42/oneDNN/blob/harness/matmul-llm-requests-20261217/doc/openvino/matmul_llm_requests.md), [532 G1 exception records](known-matmul-exceptions.tsv), and historical TPOT sample/summary files in that RFC.
+
+**RFC #2 is documentation-only.** The following implementation work has now been authorized. An initial code prototype is not a verified feature, and no performance fix is claimed here.
+
+## Implementation work now in progress
+
+| Request | Private branch | Status / acceptance |
+|---|---|---|
+| `woq-decode-copyb-perf` | `harness/rfc-decode-20261217` | Developing small-M fused compressed-weight Matmul. First scope: bf16 activations, u4/u8 weights, grouped f32 scales and s32/asymmetric zp, bias/eltwise, M1..4. Correctness and micro-performance must pass before OV/model integration. Preserve existing large-M AMX and unsupported-config fallback. |
+| `u3u2-n-align` | `harness/rfc-u23-20261217` | Developing arbitrary-N bit-packed descriptor/unpack support with bounded accesses and numerical checks. First scope2D/batched, u2/u3, N2/3/4/7/17/90/123, scales/zp. Do not merely force floating-weight fallback or suppress tests. |
+
+Both branches begin from fork6de141e80d. Neither is yet published as a validated code implementation PR. Other actionable RFC requests remain to be assessed and implemented in subsequent increments; policy decisions are not automatically new feature commitments. Six cancelled legacy fork-patch ports do not resume.
+
+## Prioritized request list
+
+| ID | Priority | Requested behavior | Evidence/status |
+|---|---|---|---|
+| `woq-decode-copyb-perf` |P0|Small-M fused/in-register decompression without per-execution expanded bf16 B; bias/post-ops, blocked compressed weights; select non-AMX only when measurements warrant it.|Confirmed4bit TPOT+22.86%,INT8+11.08%; confirmations+24.07%/+10.94%. Prototype developing; no validated model fix.|
+| `u3u2-unpack-perf` |P1|Efficient u2/u3/f4 compressed decoding without unpacking the entire weight tensor to u8 each execution.|Exploratory loaded-host ratios6–9x versusu4, not a controlled model gate.|
+| `dq-src-quant` |P1|Fused source dynamic quantization or efficient operation returning grouped s8/u8 data+scales.|Current Matmul rejects IP-style source dynamic quant attr. OV external quantization not integrated; no model-level mitigation proved.|
+| `int8src-u3u2` |P1/P2|Optimized s8/u8 activation Matmul with u2/u3 compressed weights.|Reference fallback; separate from floating-source u2/u3 support.|
+| `grouped-matmul-cpu` |P1|Optimized variable-M grouped CPU Matmul with WOQ, stable API availability.|Experimental CPU grouped-memory path reference-only; u2 unimplemented. Not OV per-expert row-sizing.|
+| `u3u2-n-align` |P1/P2|Correct arbitrary-N packed storage/tails.|314 historical G1 exceptions; implementation developing.|
+| `group-lt16` |P2|Support scale/zp groups dividing K, including2/4/8/100, or document precise fallback contract.|86 historical G1 exceptions; not implemented yet.|
+| `nf4` |Policy|Confirm CPU NF4 removal and align OV tests, or choose LUT support explicitly.|110 historical exceptions. Human plan proposes removal; no NF4 implementation authorized by this increment.|
+| `subbyte-odd-kn` |P2|Correct grouped u4/i4 K77,N123 descriptors/repack.|12 exceptions; joint OV-vs-oneDNN root cause unresolved.|
+| `impl-name` |Info|Review small-shape heuristics with actual performance evidence, or adapt OV old-IP expectations.|10 cases numerically pass; not10 kernel failures.|
+| `fpmath-any-bf16-precision` |Investigation|Clarify strict-f32 decompression and OV fpmath mapping.|`any` permits lower precision; not proof oneDNN violates f32 semantics.|
+| `thread-dependent-results` |P2|Deterministic/reduction-order control or documented behavior.|Candidate differs across24/48threads; fixed-thread repeats stable, accuracy accepted against PT.|
+| `fp8-zp` |P2|Clarify/optimize FP8 weights plus zp.|FP8 grouped scales work on bf16/AMX; zp explored config reference fallback.|
+| `zp-u2-numerics` |Investigation|Independent reference to establish u2-zp mismatch ownership before fixing.|benchdnn3958/4096 mismatch withu2zp; u8zp passes; kernel-vs-reference cause unresolved.|
+
+Additional lower-priority contracts: scalar/odd-N sub-byte zp, runtime-M WOQ, per-token src-scale mask, weight-scale datatype, mismatched scale/zp groups, N-grouped scales and bias datatype reference fallbacks. These are listed fully in RFC#2; not all are exercised by current OV G1.
+
+## Existing tickets from the human-maintained comparison
+
+- MFDNN-15848/15850: floating-source u2/u3; functionality partly present, alignment/fast-path work remains.
+- MFDNN-15849/15851: quantized-source u2/u3; optimized path missing.
+- MFDNN-15703: FP8 grouped scales implemented for bf16/AMX; other activation/ISA/zp combinations remain distinct.
+- MFDNN-15642: s8:u4 prefill performance shape-dependent; no universal slowdown or valid end-to-end mitigation demonstrated.
+- MFDNN-15643: asymmetric per-channel u8 ref fallback not reproduced with tested `any` layouts; owner exact workload needed.
+- MFDNN-15736: M1 quantized-source comparison to IP must use identical workload; confirmed bf16-source model TPOT is a separate measured result.
+- MFDNN-15737: Matmul selects blocked INT4 formats; exact old-IP compatible format/sharing requirement may differ.
+
+These are existing ticket references. No new upstream/JIRA issue was created, no existing ticket was closed, and a fork RFC is not upstream acceptance.
+
+## Acceptance before marking implemented
+
+1. Real code commit with narrow admission and safe fallback; independently check bit-packed tensor bounds.
+2. Correctness versus high-precision reference across dtype/scales/zp/post-ops/tails/batches, not just primitive creation.
+3. Microbench resource/runtime identities, no concurrent builds during timing; source quantization cost included if used.
+4. Relevant OV failed cases; once gating issues addressed, full confirmation. Never revive deprecated IP just to match forced implementation names.
+5. Controlled LLM WWB against original PyTorch plus >=5 alternating quiet TPOT invocations before G4a changes to pass.
+6. Update each row with published implementation commit/PR and evidence; keep incomplete/unsupported cases explicit.
