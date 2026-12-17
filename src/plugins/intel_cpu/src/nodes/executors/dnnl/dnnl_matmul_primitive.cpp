@@ -13,6 +13,7 @@
 #include <common/utils.hpp>
 #include <cstddef>
 #include <iterator>
+#include <numeric>
 #include <memory>
 #include <oneapi/dnnl/dnnl.hpp>
 #include <oneapi/dnnl/dnnl_common.hpp>
@@ -297,21 +298,51 @@ static dnnl::matmul::primitive_desc createDescriptorInternalAsFc(const dnnl::mem
 
     const auto maxRank =
         std::max({inputDesc.get_ndims(), weightDesc.get_ndims(), biasDesc.get_ndims(), outputDesc.get_ndims()});
-    const auto inpDims = normalizeToRank(inputDesc.get_dims(), maxRank);
+    auto inpDims = normalizeToRank(inputDesc.get_dims(), maxRank);
     const auto biaDims = normalizeToRank(biasDesc.get_dims(), maxRank);
-    const auto outDims = normalizeToRank(outputDesc.get_dims(), maxRank);
+    auto outDims = normalizeToRank(outputDesc.get_dims(), maxRank);
     weiDims = normalizeToRank(weiDims, maxRank);
+
+    // FullyConnected semantic: the weights are shared by all leading (batch) dims of the activations, so the leading
+    // dims can be folded into M. Without that, activations like [tokens, 1, K] become a batched matmul with M == 1,
+    // which oneDNN dispatches to a GEMV-like implementation instead of AMX/brgemm.
+    if (maxRank >= 3 && inpDims.size() == maxRank && outDims.size() == maxRank &&
+        std::all_of(weiDims.begin(), weiDims.end() - 2, [](const dnnl::memory::dim d) { return d == 1; })) {
+        const auto rows = std::accumulate(inpDims.begin(),
+                                          inpDims.end() - 1,
+                                          static_cast<dnnl::memory::dim>(1),
+                                          std::multiplies<>());
+        const auto outRows = std::accumulate(outDims.begin(),
+                                             outDims.end() - 1,
+                                             static_cast<dnnl::memory::dim>(1),
+                                             std::multiplies<>());
+        if (rows == outRows && inpDims[inpDims.size() - 2] != rows) {
+            std::fill(inpDims.begin(), inpDims.end() - 1, 1);
+            std::fill(outDims.begin(), outDims.end() - 1, 1);
+            inpDims[inpDims.size() - 2] = rows;
+            outDims[outDims.size() - 2] = rows;
+        }
+    }
 
     const dnnl::memory::desc inputsDesc = inputDesc.get_dims() == inpDims ? inputDesc : inputDesc.reshape(inpDims);
     auto correctedOutDims = outDims;
     if (correctedOutDims.size() > 2 && correctedOutDims.back() != weiDims.back()) {
         correctedOutDims.back() = weiDims.back();
     }
-    const dnnl::memory::desc outputsDesc = outputDesc.get_dims() == correctedOutDims
-                                             ? outputDesc
-                                             : dnnl::memory::desc(correctedOutDims,
-                                                                  outputDesc.get_data_type(),
-                                                                  dnnl::memory::format_tag::abc);
+    const auto makeOutputsDesc = [&]() -> dnnl::memory::desc {
+        if (outputDesc.get_dims() == correctedOutDims) {
+            return outputDesc;
+        }
+        // keep the original strides whenever the dims can be folded without a copy
+        if (correctedOutDims.back() == outputDesc.get_dims().back()) {
+            try {
+                return outputDesc.reshape(correctedOutDims);
+            } catch (const dnnl::error&) {  // NOLINT(bugprone-empty-catch)
+            }
+        }
+        return dnnl::memory::desc(correctedOutDims, outputDesc.get_data_type(), dnnl::memory::format_tag::abc);
+    };
+    const dnnl::memory::desc outputsDesc = makeOutputsDesc();
     auto newBiasDesc = !biasDesc.is_zero() ? biasDesc.reshape(biaDims) : biasDesc;
 
     auto idt = inputDesc.get_data_type();
