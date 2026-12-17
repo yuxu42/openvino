@@ -131,11 +131,10 @@ bool GroupedMatMul::isSupportedCompressedOperation([[maybe_unused]] const std::s
             return false;
         }
 
-        // oneDNN matmul can't create primitives for dense bit-packed weights whose N / K are not aligned to the
-        // storage unit (u3: 8, u2: 4, u4/i4: 2): keep such weights decompressed in the graph.
+        // The integrated fork supports dense u2/u3 tails. Keep the separate
+        // u4/i4 odd-K/N restriction until its descriptor/repack issue is resolved.
         const auto weights_type = op->get_input_element_type(1);
-        if ((weights_type == ov::element::u3 && OC % 8 != 0) || (weights_type == ov::element::u2 && OC % 4 != 0) ||
-            (any_of(weights_type, ov::element::u4, ov::element::i4) && (IC % 2 != 0 || OC % 2 != 0))) {
+        if (any_of(weights_type, ov::element::u4, ov::element::i4) && (IC % 2 != 0 || OC % 2 != 0)) {
             return false;
         }
     } catch (...) {

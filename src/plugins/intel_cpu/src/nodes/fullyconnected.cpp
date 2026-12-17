@@ -219,11 +219,8 @@ bool FullyConnected::isSupportedCompressedOperation([[maybe_unused]] const std::
         if (group_size != IC && group_size % 16 != 0) {
             return false;
         }
-        // The dense bit-packed u3 / u2 weights need N to be a multiple of 8 / 4 in oneDNN matmul
-        if ((weightsPrecision == ov::element::u3 && OC % 8 != 0) ||
-            (weightsPrecision == ov::element::u2 && OC % 4 != 0)) {
-            return false;
-        }
+        // The integrated oneDNN fork handles dense packed u2/u3 N tails in
+        // private unpack storage; do not reject a compressed FC solely on OC alignment.
 
         // 3D weights decompression is not supported due to the oneDNN limitations.
         if (op->get_input_partial_shape(WEIGHTS).rank().get_length() == 3) {

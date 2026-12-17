@@ -36,6 +36,7 @@
 #include "nodes/executors/executor.hpp"
 #include "nodes/executors/grouped_matmul_config.hpp"
 #include "nodes/executors/memory_arguments.hpp"
+#include "nodes/reorder.h"
 #include "onednn/iml_type_mapper.h"
 #include "openvino/core/except.hpp"
 #include "openvino/core/type/element_type.hpp"
@@ -506,20 +507,53 @@ GroupedMatMulDnnlExecutor::GroupedMatMulDnnlExecutor([[maybe_unused]] const Grou
     }
 
     // ---- weights: [G, N, K] -> [G, K, N] -> [G, (blocked K x N)]
-    auto target_weights_desc = utils::add_batch_dim(
-        MemoryDescUtils::convertToBlockedMemoryDesc(DnnlExtensionUtils::makeDescriptor(m_weights_md)),
-        G);
-    const auto transposed_weights = transpose_weights(weights_memory, G, N, K, eng, context->getCpuParallel());
-    // The transposed copy is a temporary: its address must not become a key of the shared weights cache (a later
-    // node could get the same address), so the weights are only kept in the private cache of the node.
-    m_weights_memory = utils::prepareWeightsMemory(transposed_weights.desc,
-                                                   target_weights_desc,
-                                                   transposed_weights.memory,
-                                                   eng,
-                                                   cache,
-                                                   nullptr,
-                                                   context->getPrivateWeightCache(),
-                                                   thread_pool);
+    const auto bits = static_cast<unsigned>(weights_precision.bitwidth());
+    if (any_of(weights_precision, ov::element::u2, ov::element::u3) && (K * N * bits) % 8 != 0) {
+        // Each expert executes a separate Matmul and receives a byte pointer.
+        // A dense global packed tensor can start an expert inside a byte;
+        // OffsetHelper cannot represent that bit offset. Pack expert planes
+        // independently, while reading the original tensor in global bit order.
+        const auto group_bytes = m_weights_md.get_size();
+        const auto storage_desc = std::make_shared<CpuBlockedMemoryDesc>(
+            ov::element::u8, Shape({G, group_bytes}));
+        m_weights_memory = std::make_shared<Memory>(eng, storage_desc);
+        const auto plain_desc = DnnlExtensionUtils::makeDescriptor(dnnl::memory::desc(
+            {static_cast<dnnl::memory::dim>(K), static_cast<dnnl::memory::dim>(N)},
+            DnnlExtensionUtils::ElementTypeToDataType(weights_precision),
+            dnnl::memory::format_tag::ab));
+        const auto group_desc = DnnlExtensionUtils::makeDescriptor(m_weights_md);
+        auto* packed = m_weights_memory->getDataAs<uint8_t>();
+        const auto* original = weights_memory->getDataAs<const uint8_t>();
+        for (size_t g = 0; g < G; ++g) {
+            Memory group_source(eng, plain_desc);
+            auto* transposed = group_source.getDataAs<uint8_t>();
+            std::memset(transposed, 0, group_source.getSize());
+            for (size_t k = 0; k < K; ++k) {
+                for (size_t n = 0; n < N; ++n) {
+                    write_bits(transposed,
+                               (k * N + n) * bits,
+                               read_bits(original, ((g * N + n) * K + k) * bits, bits),
+                               bits);
+                }
+            }
+            Memory group_target(eng, group_desc, packed + g * group_bytes);
+            node::Reorder::reorderData(group_source, group_target, cache, thread_pool);
+        }
+    } else {
+        auto target_weights_desc = utils::add_batch_dim(
+            MemoryDescUtils::convertToBlockedMemoryDesc(DnnlExtensionUtils::makeDescriptor(m_weights_md)),
+            G);
+        const auto transposed_weights = transpose_weights(weights_memory, G, N, K, eng, context->getCpuParallel());
+        // The transposed copy is temporary: do not key the shared cache on its address.
+        m_weights_memory = utils::prepareWeightsMemory(transposed_weights.desc,
+                                                       target_weights_desc,
+                                                       transposed_weights.memory,
+                                                       eng,
+                                                       cache,
+                                                       nullptr,
+                                                       context->getPrivateWeightCache(),
+                                                       thread_pool);
+    }
 
     // ---- scales (f32) and zero points (s32) as [G, groups, N] / [G, 1]
     if (has_scales) {
