@@ -7,8 +7,9 @@ All evidence described here is LOCAL to Xeon Platinum 8468 / Sapphire Rapids unl
 | Gate/cell | Status | Scope and evidence |
 |---|---|---|
 | G0 | Build passed | Linux CPU plugin, CPU unit/functional tests and benchmark_app built. Windows/non-x86 not certified. |
-| Historical G1 native AMX | PASS with approved exceptions | Baseline functional 228143 pass / 1776 fail; candidate 227610 pass / 2308 fail. New failures532, all in [recorded exceptions](known-matmul-exceptions.tsv), unlisted0. Unit0 new failures. One obsolete forced SSE4.2 test removed by policy. Full run precedes subsequent hygiene changes. |
-| G1 AVX512_CORE_VNNI | Partial / logged | 530 new failures all known exceptions, unlisted0; two shards crashed on each side. Unit0 new failures;98 missing typed cases are removed SSE4.1/AVX RegPool instances, not missing AVX512 tests. |
+| Latest G1 native AMX (OV75d6a0ad / fork11681a18fa) | PASS with approved exceptions | Full96 functional shards complete, no crashed/missing shards: baseline228143 pass/1776 fail; candidate227924 pass/1994 fail. **218 new failures, all approved; 0 unlisted**. All314 alignment-gap cases eliminated. Unit2816 pass/18skip/0fail,96shards allrc0; short-unit sampled peak38, not claimed96-way utilization. See [current summary](native-g1-summary.json) and [remaining exceptions](remaining-matmul-exceptions.tsv). |
+| Historical G1 native AMX | PASS with approved exceptions | Before tail implementation: candidate227610 pass/2308fail,532 new failures. [Original532 records](known-matmul-exceptions.tsv) retained as historical evidence, not current exceptions. One obsolete forced SSE4.2 test removed by policy. |
+| G1 AVX512_CORE_VNNI | Partial / logged | 530 new failures all known exceptions, unlisted0; two shards crashed on each side. Unit0 new failures;98 fewer typed combinations follow removal of SSE4.1/AVX RegPool parameters; numeric indices renumber, so name-index differences are not a semantic ISA comparison. AVX512 typed suite is unchanged. |
 | G1 AVX2 | Not established | All96 functional shards crashed on both baseline/candidate. MVN OV JIT executes AVX512 despite the oneDNN cap; the raw diff is incomplete and must not decide pass. User requested log-only, no further investigation. |
 | G2 | Skipped | Formal benchdnn gate disabled. Exploratory probes/microbenchmarks are not a passing G2 gate. |
 | G3a CV | Pass | ResNet50 FP16 top1 matches/min cosine~1/maxabs-range1.2e-6; INT8 bit-identical; baseline A/A deterministic. |
@@ -19,7 +20,13 @@ All evidence described here is LOCAL to Xeon Platinum 8468 / Sapphire Rapids unl
 | G3b/G4b | Not evaluated | Broad OnePunch not configured; no broad-build/model coverage. |
 | G5 | Not complete | Static audits exist, but no passing independent gate review; missing/partial code findings remain. |
 
-## Current committed-tree focused validation (not a full gate rerun)
+## Latest implementation validation
+
+OV75d6a0ad integrates oneDNN11681a18fa and removes only proven-obsolete u2/u3 N guards. An OV GroupedMatmul bug was also fixed: experts in a globally packed tensor can start inside a byte, but separate Matmul calls receive byte pointers. Each fractional-boundary expert is now independently transposed/packed in private storage; aligned experts retain the previous path. All314 formerly failing cases pass, including6 grouped K77/N123 cases. [Per-case results](tail-case-results.tsv) and [full native summary](native-g1-summary.json) are included.
+
+The tested CPU plugin SHA256 is438e92e2270353694607efdcc5dda53ecfdf4838483559f6c4764d03942a659a. Tests ran on the exact source subsequently committed as75d6a0ad; version metadata may reflect the pre-commit configuration. Models/TPOT were not rerun for this functional increment. Independent oneDNN and OV code reviews approve an experimental draft, not formal fullG5 or merge readiness.
+
+## Earlier committed-tree hygiene validation (focused only)
 
 OV `aa40c9de`, fork `6de141e80d`, exact clean-commit CPU plugin hash recorded in [index](README.md).
 
@@ -77,7 +84,7 @@ An implementation branch must prove numerical correctness and controlled TPOT re
 
 ## Deployment and repository limitations
 
-- `.gitmodules` still points to openvinotoolkit/oneDNN, whereas the pinned experimental commit exists in yuxu42/oneDNN. Clone initialization needs a local URL override until corrected or commit available upstream.
+- Experimental OV75d6a0ad now points `.gitmodules` to yuxu42/oneDNN, which contains the pinned11681a18fa on its implementation branch. Earlier commits needed a local URL override. Before an upstream OV proposal, restore an appropriate upstream URL and ensure the implementation commit is available there; no upstream acceptance is claimed.
 - ARM/RISC-V, Windows, AVX10.2/AMX-FP16 and broad model coverage are not established.
 - Focused hygiene validation is not a new full G1/model gate. Later dirty-source rebuilds must record a new binary identity.
 - The migration remains a draft. Do not equate all patches dispositioned with all patches applied, or approved exceptions with green upstream CI.

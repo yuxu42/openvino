@@ -1,0 +1,51 @@
+{
+  "code_commit": "75d6a0ad",
+  "oneDNN_commit": "11681a18fa",
+  "platform": "Xeon8468/SPR native AMX",
+  "verdict": "PASS with documented exceptions",
+  "base": {
+    "passed": 228143,
+    "failed": 1776
+  },
+  "new": {
+    "passed": 227924,
+    "failed": 1994
+  },
+  "raw_new_failures": 218,
+  "approved_exception_count": 218,
+  "unapproved_new_failures": 0,
+  "symmetric_failures": 1776,
+  "missing_in_new": [
+    "smoke_Conv/ConvU8I8FP32.smoke_CompareWithRefs/CPU__primitive=jit_sse42_I8_Fused=PRelu(PerTensor)"
+  ],
+  "full_functional": {
+    "shards": 96,
+    "observed_peak": 96,
+    "wall_seconds": 558.5078320503235,
+    "completed_logs": 96
+  },
+  "unit": {
+    "passed": 2816,
+    "failed": 0,
+    "skipped": 18,
+    "shards": 96,
+    "all_return_codes_zero": true,
+    "sampled_peak": 38,
+    "sampling_caveat": "Short unit shards finish during ramp-up; configured96 is not claimed as observed96 utilization",
+    "baseline_passed": 2914,
+    "baseline_skipped": 18,
+    "baseline_failed": 0,
+    "expected_removed_cases": 98,
+    "removal_reason": "Removing SSE4.1/AVX parameters reduces typed combinations by98; numeric typed indices renumber, so missing-name indices alone are not an ISA identity comparison"
+  },
+  "tail_cases": {
+    "baseline_passed": 314,
+    "candidate_passed": 314,
+    "missing": 0
+  },
+  "plugin_sha256": "438e92e2270353694607efdcc5dda53ecfdf4838483559f6c4764d03942a659a",
+  "baseline_full_evidence": "Reused unchanged baseline full-native logs; baseline targeted314 cases rerun",
+  "model_gates": "Not rerun; historic G3a accepted/G4a compressed TPOT failed",
+  "review": "Bounded independent experimental-draft review; not formalfullG5",
+  "parser": "Numeric-prefixed GoogleTest suites now included; corrected diff compared with full XML, no gating-count change"
+}

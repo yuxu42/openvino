@@ -16,13 +16,14 @@ Related PRs:
 
 - [OpenVINO experimental integration PR #6](https://github.com/yuxu42/openvino/pull/6): code migration, focused cleanup validation and remaining issues.
 - [oneDNN feature-request RFC #2](https://github.com/yuxu42/oneDNN/pull/2): **documentation-only**, requests plus per-test and TPOT measurement data. It is not an implementation PR.
-- [oneDNN implementation PR #3](https://github.com/yuxu42/oneDNN/pull/3): **real code**, dense u2/u3 N tails and packed-u2 zero-point conversion, including descriptor/reorder hardening. Independently reviewed for an experimental draft; standalone correctness verified, OV integration/full gates pending. No TPOT fix claim.
+- [oneDNN implementation PR #3](https://github.com/yuxu42/oneDNN/pull/3): **real code**, dense u2/u3 N tails and packed-u2 zero-point conversion, including descriptor/reorder hardening. Independently reviewed for an experimental draft; standalone correctness and OV native G1 integration verified with218 approved exceptions. Broad/model reruns and formalG5 remain pending. No TPOT fix claim.
 - [Migration agents/skills](https://github.com/yuxu42/oneDNN-migration-agents): orchestration and explicit exception policy.
 
 ## Snapshot identities
 
 - OpenVINO baseline: `ebcb37aa601e82d14273dfdda0d8d4036826a17c`, old oneDNN runtime `4389bf0b`.
-- Current published code/cleanup snapshot before these documentation files: OpenVINO `aa40c9de`, oneDNN fork `6de141e80d` on upstream `6799a3798be95402db067060fa495744f4aadac8`.
+- Current functional implementation snapshot: OpenVINO `75d6a0ad`, oneDNN fork `11681a18fa` on upstream `6799a3798be95402db067060fa495744f4aadac8`. Earlier cleanup snapshot was OVaa40c9de / fork6de141e80d.
+- Latest native G1 plugin SHA256: `438e92e2270353694607efdcc5dda53ecfdf4838483559f6c4764d03942a659a`; [current gate summary](native-g1-summary.json) and [314 case results](tail-case-results.tsv).
 - Full fork audit covers source `7afbeec201`; `6de141e80d` only removes work reports and leaves source behavior unchanged.
 - Historical full native G1 and model gates have their own tested revisions. Current code is **not** automatically recertified by those historical results.
 - Latest committed-tree focused validation at `aa40c9de`: plugin SHA256 `50bff0ca1a9d2f97c292918171bfcbd21fa3fc53609fd59159be8aa832711278`.
@@ -32,6 +33,6 @@ Related PRs:
 
 **Draft / not ready for merge.** G1 was accepted with explicitly documented exceptions; G3a accuracy was accepted against original PyTorch-reference evidence. Compressed LLM G4a TPOT remains failed. Broad OnePunch and G5 independent review are not complete. All old patches have a disposition, but six remain not applied; this is not an all-features-restored claim.
 
-Selected Matmul RFC requests are being implemented in independent branches. Dense u2/u3 tails and packed-u2-ZP correction are now published as real code in oneDNN draft PR#3 with independent standalone numerical review. A private OV integration passes all314 historical alignment-gap cases and2816 CPU units; final functional confirmation is in progress, and these OV code changes are not yet on this branch. Decode-performance work remains an opt-in prototype with no verified win or TPOT fix. Cancelled legacy convolution/depthwise/deconvolution/hybrid-cache patch ports are separate and have not resumed.
+Selected Matmul RFC requests are being implemented in independent branches. Dense u2/u3 tails and packed-u2-ZP correction are now published as real code in oneDNN draft PR#3 with independent standalone numerical review. OV75d6a0ad integrates the implementation and passes all314 historical alignment-gap cases and2816 CPU units. Full96-shard native G1 confirmation is complete: **218 remaining approved exceptions,0 unlisted failures**, no crashed/missing shards. See [summary](native-g1-summary.json) and [current exceptions](remaining-matmul-exceptions.tsv); the original532-row file is historical. Decode-performance work remains an opt-in prototype with no verified win or TPOT fix. Cancelled legacy convolution/depthwise/deconvolution/hybrid-cache patch ports are separate and have not resumed.
 
 Some earlier shared-cache/helper refactors and GatherMatmul test edits remain uncommitted locally and are **not** part of the published branch. The dedicated hygiene pass removed ten root work reports and verified unused IP helper code; it did not resolve all static-audit findings.
