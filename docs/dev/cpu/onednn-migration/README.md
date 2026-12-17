@@ -16,6 +16,7 @@ Related PRs:
 
 - [OpenVINO experimental integration PR #6](https://github.com/yuxu42/openvino/pull/6): code migration, focused cleanup validation and remaining issues.
 - [oneDNN feature-request RFC #2](https://github.com/yuxu42/oneDNN/pull/2): **documentation-only**, requests plus per-test and TPOT measurement data. It is not an implementation PR.
+- [oneDNN implementation PR #3](https://github.com/yuxu42/oneDNN/pull/3): **real code**, dense u2/u3 N tails and packed-u2 zero-point conversion, including descriptor/reorder hardening. Independently reviewed for an experimental draft; standalone correctness verified, OV integration/full gates pending. No TPOT fix claim.
 - [Migration agents/skills](https://github.com/yuxu42/oneDNN-migration-agents): orchestration and explicit exception policy.
 
 ## Snapshot identities
@@ -31,6 +32,6 @@ Related PRs:
 
 **Draft / not ready for merge.** G1 was accepted with explicitly documented exceptions; G3a accuracy was accepted against original PyTorch-reference evidence. Compressed LLM G4a TPOT remains failed. Broad OnePunch and G5 independent review are not complete. All old patches have a disposition, but six remain not applied; this is not an all-features-restored claim.
 
-Real implementation of selected Matmul RFC requests is now being developed in independent private branches. No resulting feature is marked implemented here until numerical and performance validation is complete and the code is published. Cancelled legacy convolution/depthwise/deconvolution/hybrid-cache patch ports are a separate scope and have not resumed.
+Selected Matmul RFC requests are being implemented in independent branches. Dense u2/u3 tails and packed-u2-ZP correction are now published as real code in oneDNN draft PR#3 with independent standalone numerical review. A private OV integration passes all314 historical alignment-gap cases and2816 CPU units; final functional confirmation is in progress, and these OV code changes are not yet on this branch. Decode-performance work remains an opt-in prototype with no verified win or TPOT fix. Cancelled legacy convolution/depthwise/deconvolution/hybrid-cache patch ports are separate and have not resumed.
 
 Some earlier shared-cache/helper refactors and GatherMatmul test edits remain uncommitted locally and are **not** part of the published branch. The dedicated hygiene pass removed ten root work reports and verified unused IP helper code; it did not resolve all static-audit findings.

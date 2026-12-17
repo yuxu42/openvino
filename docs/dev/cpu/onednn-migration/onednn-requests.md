@@ -9,9 +9,9 @@ The full request/evidence bundle is submitted as [oneDNN fork RFC #2](https://gi
 | Request | Private branch | Status / acceptance |
 |---|---|---|
 | `woq-decode-copyb-perf` | `harness/rfc-decode-20261217` | Developing small-M fused compressed-weight Matmul. First scope: bf16 activations, u4/u8 weights, grouped f32 scales and s32/asymmetric zp, bias/eltwise, M1..4. Correctness and micro-performance must pass before OV/model integration. Preserve existing large-M AMX and unsupported-config fallback. |
-| `u3u2-n-align` | `harness/rfc-u23-20261217` | Developing arbitrary-N bit-packed descriptor/unpack support with bounded accesses and numerical checks. First scope2D/batched, u2/u3, N2/3/4/7/17/90/123, scales/zp. Do not merely force floating-weight fallback or suppress tests. |
+| `u3u2-n-align` / packed-u2-ZP | [implementation PR #3](https://github.com/yuxu42/oneDNN/pull/3), `harness/rfc-u23-20261217` | Real code at `11681a18fa`: independently reviewed for an experimental draft, 5376 guarded/random cases pass, benchdnn11898 pass+198mistrusted (zero fail), dedicated ZP24/24. Exact descriptor density, global reorder storage ownership and partial-batch fallback are included. Private OV integration now passes all314 historical N-tail cases and2816 CPU units; final native functional confirmation is running, not yet certified. No unpack-performance claim. |
 
-Both branches begin from fork6de141e80d. Neither is yet published as a validated code implementation PR. Other actionable RFC requests remain to be assessed and implemented in subsequent increments; policy decisions are not automatically new feature commitments. Six cancelled legacy fork-patch ports do not resume.
+Both branches begin from fork6de141e80d. The functional tail/ZP implementation is published as draft PR#3; the decode-performance prototype is still separate and opt-in, with no measured improvement or model TPOT fix. Other actionable RFC requests remain to be assessed and implemented in subsequent increments; policy decisions are not automatically new feature commitments. Six cancelled legacy fork-patch ports do not resume.
 
 ## Prioritized request list
 
