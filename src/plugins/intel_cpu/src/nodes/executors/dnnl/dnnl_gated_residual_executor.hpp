@@ -14,6 +14,7 @@
 #include "nodes/executors/executor.hpp"
 #include "nodes/executors/fullyconnected_config.hpp"
 #include "nodes/executors/gated_residual_config.hpp"
+#include "nodes/executors/matmul_config.hpp"
 #include "nodes/executors/memory_arguments.hpp"
 #include "onednn/iml_type_mapper.h"
 #include "openvino/core/type/element_type.hpp"
@@ -25,8 +26,9 @@ class JitKernelBase;
 
 namespace ov::intel_cpu {
 
-/// GatedResidual executor (x86-64). The projections run through FullyConnected executors (oneDNN weight decompression);
-/// RMSNorm, mix and write run through JIT kernels (AVX2 minimum). Accumulation is f32.
+/// GatedResidual executor (x86-64). Compressed projections run through FC-semantic oneDNN matmul executors (weight
+/// decompression); uncompressed projections retain FC. RMSNorm, mix and write use JIT kernels (AVX2 minimum).
+/// Accumulation is f32.
 class GatedResidualDnnlExecutor : public Executor {
 public:
     static bool supports(const GatedResidualConfig& config);
@@ -80,7 +82,9 @@ private:
     // context's private cache.
     struct Projection {
         ExecutorContext::CPtr context;  // private weight cache, scratchpad of the projections
-        FCAttrs attrs;
+        FCAttrs fc_attrs;
+        MatMulAttrs matmul_attrs;
+        bool compressed = false;
         MemoryArgs args;       // weights, bias, decompression parameters and the tile buffers of a full tile
         MemoryArgs part_args;  // the same for the remainder tile
         size_t k = 0;

@@ -13,6 +13,7 @@
 #include <common/utils.hpp>
 #include <cstddef>
 #include <iterator>
+#include <numeric>
 #include <memory>
 #include <oneapi/dnnl/dnnl.hpp>
 #include <oneapi/dnnl/dnnl_common.hpp>
@@ -72,6 +73,8 @@ size_t DnnlMatMulPrimitive::Key::hash() const {
     seed = hash_combine(seed, transposeA);
     seed = hash_combine(seed, transposeB);
     seed = hash_combine(seed, fcSemantic);
+    seed = hash_combine(seed, sparseWeights);
+    seed = hash_combine(seed, sparseNnz);
 
     return seed;
 }
@@ -93,7 +96,8 @@ bool DnnlMatMulPrimitive::Key::operator==(const Key& rhs) const {
     }
 
     result = result && *attr.get() == *rhs.attr.get() && implType == rhs.implType && fcSemantic == rhs.fcSemantic &&
-             transposeA == rhs.transposeA && transposeB == rhs.transposeB;
+             transposeA == rhs.transposeA && transposeB == rhs.transposeB && sparseWeights == rhs.sparseWeights &&
+             sparseNnz == rhs.sparseNnz;
 
     return result;
 }
@@ -116,6 +120,12 @@ static dimsType normalizeToRank(const dimsType& vec, size_t rank) {
     return result;
 }
 
+static dnnl::memory::dim getSparseNnz(const MemoryCPtr& memory) {
+    const auto* begin = memory->getDataAs<const int8_t>();
+    return static_cast<dnnl::memory::dim>(
+        std::count_if(begin, begin + memory->getShape().getElementsCount(), [](const int8_t value) { return value != 0; }));
+}
+
 std::shared_ptr<DnnlMatMulPrimitive> DnnlMatMulPrimitive::create(const MemoryArgs& memory,
                                                                  const MatMulAttrs& attrs,
                                                                  const ExecutorContext::CPtr context,
@@ -133,7 +143,9 @@ std::shared_ptr<DnnlMatMulPrimitive> DnnlMatMulPrimitive::create(const MemoryArg
                       shapeAgnosticData->m_implType,
                       attrs.transposeA,
                       attrs.transposeB,
-                      attrs.fcSemantic};
+                      attrs.fcSemantic,
+                      attrs.sparseWeights,
+                      attrs.sparseWeights ? getSparseNnz(memory.at(ARG_WEI)) : 0};
 
     const auto defaultImplType = shapeAgnosticData->m_implType;
 
@@ -173,6 +185,8 @@ DnnlMemoryDescPtr DnnlMatMulPrimitive::makeTransposedWeightDescriptor(const Dnnl
             return transpose ? dnnl::memory::format_tag::ab : dnnl::memory::format_tag::ba;
         case 3:
             return transpose ? dnnl::memory::format_tag::abc : dnnl::memory::format_tag::acb;
+        case 4:
+            return transpose ? dnnl::memory::format_tag::abcd : dnnl::memory::format_tag::abdc;
         default:
             OPENVINO_THROW("DnnlMatmulExecutor: unsupported weights rank: ", rank);
         }
@@ -190,7 +204,9 @@ DnnlMemoryDescPtr DnnlMatMulPrimitive::makeTransposedWeightDescriptor(const Dnnl
      * - dnnl mamtul is used as MatMul executor with transposeB equal to true. This case is just theoretical since
      *   currently we always convert MatMul operation with constant second input to FullyConnected operation.
      */
-    const bool transpose = attrs.fcSemantic ? attrs.weightsNonTransposed : attrs.transposeB;
+    const bool transpose = attrs.fcSemantic
+                               ? attrs.weightsNonTransposed || attrs.weightsPhysicallyTransposed
+                               : attrs.transposeB;
     const auto format = getFormat(weiDesc.get_ndims(), transpose);
     const auto transposedWeiDesc = dnnl::memory::desc{wDims, wDataType, format};
 
@@ -220,7 +236,9 @@ static DnnlPrimitiveAttrs createPrimitiveAttrs(const MatMulAttrs& attrs,
                                 dims,
                                 dims.size() - 1,
                                 isINT8,
-                                1 << 0,
+                                // per-channel (per-N) weight scales: matmul weights are [..., K, N], so the mask has to
+                                // select the last dim (the old fork treated mask 1 as "per OC" regardless of rank)
+                                1 << (dims.size() - 1),
                                 memory,
                                 outputDataType,
                                 attrs.dqScales);
@@ -234,11 +252,10 @@ static DnnlPrimitiveAttrs createPrimitiveAttrs(const MatMulAttrs& attrs,
             dnnlpoc.appendDecompressionScales(it->second, !weightsNonTransposed, dstPrc, normWeiDims);
         }
         if (auto it = memory.find(ARG_WEI | ARG_ATTR_ZERO_POINTS); it != memory.end()) {
-            // TODO: clarify oneDNN requirements on ZP precision
-            auto zp = it->second;
-            auto zpPrc = zp->getPrecision();
-            auto dstPrc = any_of(zpPrc, i32, i8, u8, i4, u4) ? zpPrc : i32;
-            dnnlpoc.appendDecompressionZeroPoints(zp, !weightsNonTransposed, dstPrc, normWeiDims);
+            dnnlpoc.appendDecompressionZeroPoints(it->second,
+                                                  !weightsNonTransposed,
+                                                  ov::element::i32,
+                                                  normWeiDims);
         }
     }
 
@@ -258,25 +275,74 @@ static DnnlPrimitiveAttrs createPrimitiveAttrs(const MatMulAttrs& attrs,
     return primAttrs;
 }
 
+static impl_desc_type implTypeFromPrimDesc(const dnnl::primitive_desc& primDesc) {
+    const auto implType = parse_impl_name(primDesc.impl_info_str());
+    if (implType == ov::intel_cpu::brgemm_avx512_amx &&
+        primDesc.weights_desc().get_format_kind() == memory::format_kind::sparse) {
+        return ov::intel_cpu::brgemm_sparse_avx512_amx;
+    }
+    return implType;
+}
+
 static dnnl::matmul::primitive_desc createDescriptorInternalAsFc(const dnnl::memory::desc& inputDesc,
                                                                  const dnnl::memory::desc& weightDesc,
                                                                  const dnnl::memory::desc& biasDesc,
                                                                  const dnnl::memory::desc& outputDesc,
                                                                  const dnnl::primitive_attr& attr,
                                                                  const dnnl::engine& engine,
+                                                                 const bool useSparseWeights,
+                                                                 const dnnl::memory::dim nnz,
                                                                  const bool useWeightsDecompression) {
     auto weiDims = weightDesc.get_dims();
     std::swap(weiDims[weiDims.size() - 1], weiDims[weiDims.size() - 2]);
 
     const auto maxRank =
         std::max({inputDesc.get_ndims(), weightDesc.get_ndims(), biasDesc.get_ndims(), outputDesc.get_ndims()});
-    const auto inpDims = normalizeToRank(inputDesc.get_dims(), maxRank);
+    auto inpDims = normalizeToRank(inputDesc.get_dims(), maxRank);
     const auto biaDims = normalizeToRank(biasDesc.get_dims(), maxRank);
-    const auto outDims = normalizeToRank(outputDesc.get_dims(), maxRank);
+    auto outDims = normalizeToRank(outputDesc.get_dims(), maxRank);
     weiDims = normalizeToRank(weiDims, maxRank);
 
-    const dnnl::memory::desc inputsDesc = inputDesc.reshape(inpDims);
-    const dnnl::memory::desc outputsDesc = outputDesc.reshape(outDims);
+    // FullyConnected semantic: the weights are shared by all leading (batch) dims of the activations, so the leading
+    // dims can be folded into M. Without that, activations like [tokens, 1, K] become a batched matmul with M == 1,
+    // which oneDNN dispatches to a GEMV-like implementation instead of AMX/brgemm.
+    if (maxRank >= 3 && inpDims.size() == maxRank && outDims.size() == maxRank &&
+        std::all_of(weiDims.begin(), weiDims.end() - 2, [](const dnnl::memory::dim d) { return d == 1; })) {
+        const auto rows = std::accumulate(inpDims.begin(),
+                                          inpDims.end() - 1,
+                                          static_cast<dnnl::memory::dim>(1),
+                                          std::multiplies<>());
+        const auto outRows = std::accumulate(outDims.begin(),
+                                             outDims.end() - 1,
+                                             static_cast<dnnl::memory::dim>(1),
+                                             std::multiplies<>());
+        if (rows == outRows && inpDims[inpDims.size() - 2] != rows) {
+            std::fill(inpDims.begin(), inpDims.end() - 1, 1);
+            std::fill(outDims.begin(), outDims.end() - 1, 1);
+            inpDims[inpDims.size() - 2] = rows;
+            outDims[outDims.size() - 2] = rows;
+        }
+    }
+
+    const dnnl::memory::desc inputsDesc = inputDesc.get_dims() == inpDims ? inputDesc : inputDesc.reshape(inpDims);
+    auto correctedOutDims = outDims;
+    if (correctedOutDims.size() > 2 && correctedOutDims.back() != weiDims.back()) {
+        correctedOutDims.back() = weiDims.back();
+    }
+    const auto makeOutputsDesc = [&]() -> dnnl::memory::desc {
+        if (outputDesc.get_dims() == correctedOutDims) {
+            return outputDesc;
+        }
+        // keep the original strides whenever the dims can be folded without a copy
+        if (correctedOutDims.back() == outputDesc.get_dims().back()) {
+            try {
+                return outputDesc.reshape(correctedOutDims);
+            } catch (const dnnl::error&) {  // NOLINT(bugprone-empty-catch)
+            }
+        }
+        return dnnl::memory::desc(correctedOutDims, outputDesc.get_data_type(), dnnl::memory::format_tag::abc);
+    };
+    const dnnl::memory::desc outputsDesc = makeOutputsDesc();
     auto newBiasDesc = !biasDesc.is_zero() ? biasDesc.reshape(biaDims) : biasDesc;
 
     auto idt = inputDesc.get_data_type();
@@ -287,7 +353,9 @@ static dnnl::matmul::primitive_desc createDescriptorInternalAsFc(const dnnl::mem
         wdt = memory::data_type::s8;
     }
 
-    const dnnl::memory::desc weightsDesc = dnnl::memory::desc(weiDims, wdt, memory::format_tag::any);
+    const dnnl::memory::desc weightsDesc = useSparseWeights
+                                               ? dnnl::memory::desc::packed(weiDims, wdt, nnz)
+                                               : dnnl::memory::desc(weiDims, wdt, memory::format_tag::any);
 
     return {engine, inputsDesc, weightsDesc, newBiasDesc, outputsDesc, attr};
 }
@@ -337,7 +405,8 @@ static primitive_desc createPrimitiveDesc(const dnnl::memory::desc& inputDesc,
                                           const impl_desc_type defaultImplType,
                                           const bool transposeA,
                                           const bool transposeB,
-                                          [[maybe_unused]] const bool useSparseWeights,
+                                          const bool useSparseWeights,
+                                          const dnnl::memory::dim sparseNnz,
                                           const bool useWeightsDecompression,
                                           const bool fcSemantic) {
     auto createDescriptor = [&]() {
@@ -347,6 +416,8 @@ static primitive_desc createPrimitiveDesc(const dnnl::memory::desc& inputDesc,
                                                          outputDesc,
                                                          attr,
                                                          engine,
+                                                         useSparseWeights,
+                                                         sparseNnz,
                                                          useWeightsDecompression)
                           : createDescriptorInternal(inputDesc,
                                                      weightDesc,
@@ -524,7 +595,7 @@ bool DnnlMatMulPrimitive::useWeightsDecompressionImpl(const ov::element::Type in
     }
 #endif
 
-    return (any_of(inputType, f32, bf16, f16) && any_of(weightsType, u8, i8, u4, i4));
+    return (any_of(inputType, f32, bf16, f16) && any_of(weightsType, u8, i8, u4, i4, f4e2m1, u2, u3));
 }
 
 DnnlShapeAgnosticDataPtr DnnlMatMulPrimitive::createShapeAgnosticData(const FCAttrs& fcAttrs,
@@ -534,6 +605,9 @@ DnnlShapeAgnosticDataPtr DnnlMatMulPrimitive::createShapeAgnosticData(const FCAt
     MatMulAttrs attrs;
     attrs.postOps = fcAttrs.postOps;
     attrs.weightsNonTransposed = fcAttrs.weightsNonTransposed;
+    attrs.sparseWeights = fcAttrs.sparseWeights;
+    attrs.constantWeights = true;
+    attrs.fcSemantic = true;
 
     return createShapeAgnosticData(attrs, memory, context, cacheWeights);
 }
@@ -595,7 +669,8 @@ DnnlShapeAgnosticDataPtr DnnlMatMulPrimitive::createShapeAgnosticData(const MatM
                                               impl_desc_type::undef,
                                               attrs.transposeA,
                                               attrs.transposeB,
-                                              false,
+                                              attrs.sparseWeights,
+                                              attrs.sparseWeights ? getSparseNnz(memory.at(ARG_WEI)) : 0,
                                               useWeightsDecompression,
                                               attrs.fcSemantic);
 
@@ -611,19 +686,9 @@ DnnlShapeAgnosticDataPtr DnnlMatMulPrimitive::createShapeAgnosticData(const MatM
         (void)utils::prepareWeightsMemory(originalWeightsDesc, weightsDesc, memory.at(ARG_WEI), context);
     }
 
-    const auto defaultImpType = parse_impl_name(primDesc.impl_info_str());
+    const auto defaultImpType = implTypeFromPrimDesc(primDesc);
 
     return std::make_shared<DnnlShapeAgnosticData>(postOpData, defaultImpType);
-}
-
-static impl_desc_type implTypeFromPrimDesc(const dnnl::primitive_desc& primDesc) {
-    const auto implType = parse_impl_name(primDesc.impl_info_str());
-    if (implType == ov::intel_cpu::brgemm_avx512_amx &&
-        primDesc.weights_desc().get_format_kind() == memory::format_kind::sparse) {
-        return ov::intel_cpu::brgemm_sparse_avx512_amx;
-    }
-
-    return implType;
 }
 
 DnnlMatMulPrimitive::DnnlMatMulPrimitive(const Key& key,
@@ -642,7 +707,8 @@ DnnlMatMulPrimitive::DnnlMatMulPrimitive(const Key& key,
                                      defaultImplType,
                                      key.transposeA,
                                      key.transposeB,
-                                     false,
+                                     key.sparseWeights,
+                                     key.sparseNnz,
                                      useWeightsDecompressionImpl(key.src->getPrecision(), key.wei->getPrecision()),
                                      key.fcSemantic)),
       m_implType(implTypeFromPrimDesc(m_primDesc)),

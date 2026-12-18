@@ -64,7 +64,7 @@ static const TypeMapping dnnlGatherMatmulTypeMapping {
     // {src, wei, bia, dst}                                      pt<src, wei, bias, dst>
     // float precision paths
     {{_bf16, _bf16, _any, _bf16 | _f32},                        {bypass(), bypass(), use<3>(), bypass()}},
-    // oneDNN inner_product does not support mixed bf16/f32 or bf16/f16: align weights precision to src
+    // Keep the existing bf16 mapping: align floating-point weights precision to src
     {{_bf16, _f16 | _f32, _any, _bf16 | _f32},                 {bypass(), use<0>(), use<3>(), bypass()}},
     {{_f32,  _f32,         _any, _f32},                         {bypass(), bypass(), use<3>(), bypass()}},
     // compresses float weights which do not match input data precision

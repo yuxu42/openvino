@@ -4,19 +4,19 @@
 
 #pragma once
 
-#include <cstddef>
 #include <memory>
 #include <oneapi/dnnl/dnnl.hpp>
 
 #include "cpu_memory.h"
 #include "memory_desc/cpu_memory_desc.h"
-#include "nodes/executors/dnnl/dnnl_inner_product_gemm.hpp"
 #include "nodes/executors/executor.hpp"
 #include "nodes/executors/gathermatmul_config.hpp"
 #include "nodes/executors/memory_arguments.hpp"
 #include "onednn/iml_type_mapper.h"
 
 namespace ov::intel_cpu {
+
+struct MatMulKey;
 
 class GatherMatmulDnnlExecutor : public Executor {
 public:
@@ -31,8 +31,11 @@ public:
     [[nodiscard]] impl_desc_type implType() const override;
 
 private:
+    class MatMul;
+    using MatMulPtr = std::shared_ptr<MatMul>;
+
     // The GEMM for an input of the given number of rows, from m_gemmKey through the runtime cache.
-    [[nodiscard]] utils::InnerProductPtr createGemm(size_t rows) const;
+    [[nodiscard]] MatMulPtr createGemm(size_t rows) const;
 
     ExecutorContext::CPtr m_context;
 
@@ -40,10 +43,10 @@ private:
     MemoryPtr m_scalesMemory;
     MemoryPtr m_zpMemory;
 
-    utils::InnerProductPtr m_gemvImpl;
+    MatMulPtr m_gemvImpl;
     // Key of the GEMMs run for M > 1 (experts with enough rows), each sized to the rows routed to its gather index
     // instead of the full input length. createGemm() sets the row count.
-    std::shared_ptr<const utils::InnerProductKey> m_gemmKey;
+    std::shared_ptr<const MatMulKey> m_gemmKey;
 
     MemoryPtr m_tmpInpBuffer;
     MemoryDescPtr m_tmpInputDesc;

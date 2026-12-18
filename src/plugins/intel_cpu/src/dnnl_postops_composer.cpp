@@ -756,14 +756,54 @@ static MemoryPtr prepackDecompressionParams(const MemoryCPtr& paramsPtr,
     auto dstMem = std::make_shared<Memory>(engine, dstMemoryDesc);
     auto srcFormat = needTranspose ? dnnl::memory::format_tag::oi : dnnl::memory::format_tag::io;
 
-    DnnlBlockedMemoryDesc srcMemoryDesc(
-        dstShape,
-        DnnlExtensionUtils::ElementTypeToDataType(paramsPtr->getDescPtr()->getPrecision()),
-        srcFormat);
-    auto srcMem = std::make_shared<Memory>(engine, srcMemoryDesc, paramsPtr->getData());
+    auto srcPrc = paramsPtr->getDescPtr()->getPrecision();
+    const void* srcData = paramsPtr->getData();
+    // u2/u3 are densely bit-packed and oneDNN rejects memory descriptors whose strides are not a multiple of the
+    // storage unit (e.g. [OC, G] with G % 8 != 0), so unpack such parameters to u8 beforehand.
+    std::vector<uint8_t> unpacked;
+    if (any_of(srcPrc, ov::element::u2, ov::element::u3)) {
+        unpacked.resize(OC * G);
+        cpu_convert(srcData, unpacked.data(), srcPrc, ov::element::u8, OC * G);
+        srcData = unpacked.data();
+        srcPrc = ov::element::u8;
+    }
+    DnnlBlockedMemoryDesc srcMemoryDesc(dstShape, DnnlExtensionUtils::ElementTypeToDataType(srcPrc), srcFormat);
+    auto srcMem = std::make_shared<Memory>(engine, srcMemoryDesc, srcData);
 
     dstMem->load(*srcMem, true, false);
     return dstMem;
+}
+
+static MemoryPtr makeMatMulDecompressionParams(const MemoryPtr& params, const dnnl::engine& engine, bool transpose) {
+    const auto& dims = params->getStaticDims();
+    OPENVINO_ASSERT(dims.size() == 2U, "Matmul decompression params must be rank 2");
+    if (!transpose) {
+        // Weights kept non-transposed ([K, N]): the decompression params bytes are already laid out as
+        // [groups, N] (same as the legacy IP path, which only relabelled them), so no physical transpose.
+        const DnnlBlockedMemoryDesc keepDesc(Shape({dims[1], dims[0]}),
+                                             DnnlExtensionUtils::ElementTypeToDataType(params->getDesc().getPrecision()),
+                                             dnnl::memory::format_tag::ab);
+        auto kept = std::make_shared<Memory>(engine, keepDesc);
+        std::memcpy(kept->getData(), params->getData(), params->getSize());
+        return kept;
+    }
+    const size_t rows = dims[0];
+    const size_t cols = dims[1];
+    const size_t elementSize = params->getDesc().getPrecision().size();
+    const DnnlBlockedMemoryDesc desc(Shape({cols, rows}),
+                                     DnnlExtensionUtils::ElementTypeToDataType(params->getDesc().getPrecision()),
+                                     dnnl::memory::format_tag::ab);
+    auto result = std::make_shared<Memory>(engine, desc);
+    const auto* src = params->getDataAs<const uint8_t>();
+    auto* dst = result->getDataAs<uint8_t>();
+    for (size_t row = 0; row < rows; ++row) {
+        for (size_t col = 0; col < cols; ++col) {
+            std::memcpy(dst + (col * rows + row) * elementSize,
+                        src + (row * cols + col) * elementSize,
+                        elementSize);
+        }
+    }
+    return result;
 }
 
 static dnnl::memory::dims getGroupDims(const VectorDims& weiDims, const VectorDims& scaleDims) {
@@ -803,12 +843,12 @@ void DnnlPostOpsComposer::appendDecompressionScales(const MemoryCPtr& scales_ptr
         return;
     }
 
-    auto scaleMem = prepackDecompressionParams(scales_ptr, needTranspose, dstPrecision, engine);
+    auto scaleMem = prepackDecompressionParams(scales_ptr, false, dstPrecision, engine);
     auto groupDims = getGroupDims(weiDims, scaleMem->getStaticDims());
     auto mask = getMask(weiDims, groupDims);
 
     attr.set_scales(DNNL_ARG_WEIGHTS, mask, groupDims, DnnlExtensionUtils::ElementTypeToDataType(dstPrecision));
-    cpuArgs[DNNL_ARG_ATTR_SCALES | DNNL_ARG_WEIGHTS] = std::move(scaleMem);
+    cpuArgs[DNNL_ARG_ATTR_SCALES | DNNL_ARG_WEIGHTS] = makeMatMulDecompressionParams(scaleMem, engine, needTranspose);
     dnnlArgs[DNNL_ARG_ATTR_SCALES | DNNL_ARG_WEIGHTS] =
         cpuArgs[DNNL_ARG_ATTR_SCALES | DNNL_ARG_WEIGHTS]->getPrimitive();
 }
@@ -821,13 +861,14 @@ void DnnlPostOpsComposer::appendDecompressionZeroPoints(const MemoryCPtr& zero_p
         return;
     }
 
-    auto zeroPointsMem = prepackDecompressionParams(zero_points_ptr, needTranspose, dstPrecision, engine);
+    auto zeroPointsMem = prepackDecompressionParams(zero_points_ptr, false, dstPrecision, engine);
     auto groupDims = getGroupDims(weiDims, zeroPointsMem->getStaticDims());
     auto mask = getMask(weiDims, groupDims);
 
     attr.set_zero_points(DNNL_ARG_WEIGHTS, mask, groupDims, DnnlExtensionUtils::ElementTypeToDataType(dstPrecision));
-    cpuArgs[DNNL_ARG_ATTR_ZERO_POINTS | DNNL_ARG_WEIGHTS] = zeroPointsMem;
-    dnnlArgs[DNNL_ARG_ATTR_ZERO_POINTS | DNNL_ARG_WEIGHTS] = zeroPointsMem->getPrimitive();
+    cpuArgs[DNNL_ARG_ATTR_ZERO_POINTS | DNNL_ARG_WEIGHTS] = makeMatMulDecompressionParams(zeroPointsMem, engine, needTranspose);
+    dnnlArgs[DNNL_ARG_ATTR_ZERO_POINTS | DNNL_ARG_WEIGHTS] =
+        cpuArgs[DNNL_ARG_ATTR_ZERO_POINTS | DNNL_ARG_WEIGHTS]->getPrimitive();
 }
 
 void DnnlPostOpsComposer::appendDecompressionScalesLegacy(const MemoryCPtr& scales_ptr,

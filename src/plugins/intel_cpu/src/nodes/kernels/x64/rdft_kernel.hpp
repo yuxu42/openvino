@@ -89,10 +89,10 @@ public:
     void generate() override;
 
 private:
-    using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::sse41,
-                                                         Xbyak::Xmm,
-                                                         isa == dnnl::impl::cpu::x64::avx2,
+    using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::avx2,
                                                          Xbyak::Ymm,
+                                                         isa == dnnl::impl::cpu::x64::avx512_core,
+                                                         Xbyak::Zmm,
                                                          Xbyak::Zmm>::type;
 
     void interleave_and_store(const Vmm& real, const Vmm& imag, const Xbyak::RegExp& reg_exp, const Vmm& tmp);

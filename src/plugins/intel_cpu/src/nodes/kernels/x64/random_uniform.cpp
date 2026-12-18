@@ -182,7 +182,7 @@ void PhiloxGenerator<x64::avx512_core>::initVectors() {
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX2, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX2
 void PhiloxGenerator<isa>::initVectors() {
     const auto r64_aux = getReg64();
 
@@ -507,7 +507,7 @@ void PhiloxGenerator<x64::avx512_core>::convert(const std::vector<Vmm>& v_dst, c
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX2, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX2
 void PhiloxGenerator<isa>::convert(const std::vector<Vmm>& v_dst, const std::vector<Vmm>& v_src) {
     if (m_jcp.out_data_type.size() == 4) {
         for (size_t i = 0LU; i < v_src.size(); i++) {
@@ -791,7 +791,7 @@ void MersenneTwisterGenerator<x64::avx512_core>::initVectors() {
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for AVX2, SSE41
+template <x64::cpu_isa_t isa>  // Works for AVX2
 void MersenneTwisterGenerator<isa>::initVectors() {
     const auto r64_aux = getReg64();
 
@@ -855,7 +855,7 @@ void MersenneTwisterGenerator<isa>::process() {
 
 template <>
 void MersenneTwisterGenerator<x64::avx512_core>::generateRandomNumbers() {
-    // Difference between this implementation and SSE41/AVX2 is
+    // Difference between this implementation and AVX2 is
     // uni_vmovdqu -> vmovdqu32, uni fails with incorrect EVEX
     // Other functions work just fine
     const auto v_aux = getVmm();
@@ -888,7 +888,7 @@ void MersenneTwisterGenerator<x64::avx512_core>::generateRandomNumbers() {
     vpxord(v_result, v_result, v_aux);  // x ^= tmp
 }
 
-template <x64::cpu_isa_t isa>  // Works for SSE41, AVX2
+template <x64::cpu_isa_t isa>  // Works for AVX2
 void MersenneTwisterGenerator<isa>::generateRandomNumbers() {
     const auto v_aux = getVmm();
 
@@ -1183,126 +1183,6 @@ void MersenneTwisterGenerator<x64::avx2>::convertToOutputTypeMersenne() {
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for SSE41
-void MersenneTwisterGenerator<isa>::convertToOutputTypeMersenne() {
-    if (m_jcp.out_data_type == element::f32) {
-        // Apply mask and divisor
-        // No need to do int32's voodoo with double since mask ensures
-        // that most significant bit is 0
-        pand(v_result, v_mask);
-        cvtdq2ps(v_result, v_result);
-        mulps(v_result, v_divisor);
-
-        // Scale and shift
-        mulps(v_result, v_range);
-        addps(v_result, v_min);
-    } else if (m_jcp.out_data_type == element::i32) {
-        // Split result before converting 32 -> 64 to fit new bits
-        const auto r64_result_high_double = getReg64();
-        const auto r64_result_low_double = getReg64();
-        const auto r64_range_double = getReg64();
-
-        pextrq(r64_result_high_double, v_result, 1);
-        pextrq(r64_result_low_double, v_result, 0);
-        pextrq(r64_range_double, v_range, 0);
-
-        // Extract the most significant bit (MSB)
-        const auto v_msb_high_double = getVmm();
-        const auto v_msb_low_double = getVmm();
-        const auto r64_aux = getReg64();
-        const auto v_result_aux = getVmm();
-
-        mov(r64_aux, 8000000080000000);  // Bitmask to check for leading 1
-
-        movq(v_result_aux, r64_aux);
-        movq(v_msb_high_double, r64_result_high_double);
-        movq(v_msb_low_double, r64_result_low_double);
-
-        and_(v_msb_high_double, v_result_aux);
-        psrld(v_msb_high_double, 31);
-
-        and_(v_msb_low_double, v_result_aux);
-        psrld(v_msb_low_double, 31);
-
-        // Convert most significant digit to double (either 0 or 1)
-        cvtdq2pd(v_msb_high_double, v_msb_high_double);
-        cvtdq2pd(v_msb_low_double, v_msb_low_double);
-
-        // Remove most significant digit from result
-        mov(r64_aux, 0x7FFFFFFF7FFFFFFF);
-        and_(r64_result_high_double, r64_aux);
-        and_(r64_result_low_double, r64_aux);
-
-        // Create a double value of 2^31 for the most significant digit instead of -1
-        mov(r64_aux, 0x41E0000000000000);  // 2^31 in IEEE 754 double format
-        movq(v_result_aux, r64_aux);       // v_result_aux reused to store multiplier
-        pshufd(v_result_aux, v_result_aux, 0x11);
-
-        // Multiply (0/1) * 2^31
-        mulpd(v_msb_high_double, v_result_aux);
-        mulpd(v_msb_low_double, v_result_aux);
-
-        // Convert uint32_t to double for accuracy
-        const auto v_result_high_double = getVmm();
-        const auto v_result_low_double = getVmm();
-        const auto v_range_double = getVmm();
-
-        movq(v_result_high_double, r64_result_high_double);
-        movq(v_result_low_double, r64_result_low_double);
-        movq(v_range_double, r64_range_double);
-
-        cvtdq2pd(v_result_high_double, v_result_high_double);
-        cvtdq2pd(v_result_low_double, v_result_low_double);
-        cvtdq2pd(v_range_double, v_range_double);
-
-        // Add sign as 2^31 if was present, correctly converting uint32_t to double
-        addpd(v_result_high_double, v_msb_high_double);
-        addpd(v_result_low_double, v_msb_low_double);
-
-        // Compute approximate division
-        const auto v_aprox_result_high_double = getVmm();
-        const auto v_aprox_result_low_double = getVmm();
-
-        movups(v_aprox_result_high_double, v_result_high_double);
-        movups(v_aprox_result_low_double, v_result_low_double);
-        divpd(v_aprox_result_high_double, v_range_double);  // value / range = (aux = aux / aux2)
-        divpd(v_aprox_result_low_double, v_range_double);   // value / range = (aux = aux / aux2)
-
-        // Floor the result to nearest int (biggest multiple of divisor)
-        roundpd(v_aprox_result_high_double, v_aprox_result_high_double, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
-        roundpd(v_aprox_result_low_double, v_aprox_result_low_double, _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
-
-        // Compute closest divisible value by multiplying back
-        mulpd(v_aprox_result_high_double,
-              v_range_double);  // aux = floor(double(result) / double(range)) * double(range)
-        mulpd(v_aprox_result_low_double,
-              v_range_double);  // aux = floor(double(result) / double(range)) * double(range)
-
-        // Compute remainder by subtracting approximation from the original
-        subpd(v_result_high_double, v_aprox_result_high_double);
-        subpd(v_result_low_double, v_aprox_result_low_double);
-
-        // Convert 64 -> 32, always possible as 0 < result < range
-        cvtpd2dq(v_result_high_double, v_result_high_double);  // value - closest_div_value = remainder (modulo)
-        cvtpd2dq(v_result_low_double, v_result_low_double);    // value - closest_div_value = remainder (modulo)
-
-        movq(r64_result_high_double, v_result_high_double);
-        movq(r64_result_low_double, v_result_low_double);
-
-        // Concatenate them back, now result holds all remainders (modulos)
-        pinsrq(v_result, r64_result_high_double, 1);
-        pinsrq(v_result, r64_result_low_double, 0);
-
-        // Add minimum
-        paddd(v_result, v_min);  // remainder + min
-    } else {
-        OPENVINO_THROW("RandomUniform kernel does not support precision ",
-                       m_jcp.out_data_type,
-                       " for ",
-                       x64::get_isa_info());
-    }
-}
-
 template <>
 void MersenneTwisterGenerator<x64::avx512_core>::storeResults() {
     const auto r64_aux = getReg64();
@@ -1372,44 +1252,11 @@ void MersenneTwisterGenerator<x64::avx2>::storeResults() {
     }
 }
 
-template <x64::cpu_isa_t isa>  // Works for SSE41
-void MersenneTwisterGenerator<isa>::storeResults() {
-    const auto r64_aux = getReg64();
-
-    if (m_jcp.out_data_type.size() == sizeof(uint32_t)) {
-        // Find minimum count from elements_to_generate and storage_capacity
-        auto v_rest_mask = getMask();
-        mov(r64_aux, r64_elements_to_generate);
-        cmp(r64_aux, r64_storage_capacity);
-        cmovg(r64_aux, r64_storage_capacity);
-        store(ptr[r64_dst], v_result, r64_aux, m_jcp.out_data_type.size());
-    } else if (m_jcp.out_data_type.size() == sizeof(uint16_t)) {
-        // SSE41 does not support 16 bit value transfer
-        OPENVINO_THROW("RandomUniform kernel does not support precision ",
-                       m_jcp.out_data_type,
-                       " for ",
-                       x64::get_isa_info());
-    } else if (m_jcp.out_data_type.size() == sizeof(uint64_t)) {
-        // i64 enablement
-        OPENVINO_THROW("RandomUniform kernel does not support precision ",
-                       m_jcp.out_data_type,
-                       " for ",
-                       x64::get_isa_info());
-    } else {
-        OPENVINO_THROW("RandomUniform kernel does not support precision ",
-                       m_jcp.out_data_type,
-                       " for ",
-                       x64::get_isa_info());
-    }
-}
-
 template class PhiloxGenerator<x64::avx512_core>;
 template class PhiloxGenerator<x64::avx2>;
-template class PhiloxGenerator<x64::sse41>;
 
 template class MersenneTwisterGenerator<x64::avx512_core>;
 template class MersenneTwisterGenerator<x64::avx2>;
-template class MersenneTwisterGenerator<x64::sse41>;
 
 #undef INIT_ARR
 #undef BROADCAST_PARAM

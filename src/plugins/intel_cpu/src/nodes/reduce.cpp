@@ -197,7 +197,7 @@ struct jit_uni_reduce_kernel_f32 : public jit_uni_reduce_kernel, public jit_gene
 
     void generate() override {
         if (jcp_.reduce_mode == Algorithm::ReduceLogSumExp) {
-            exp_injector = std::make_shared<jit_uni_eltwise_injector_t<isa>>(this,
+            exp_injector = std::make_shared<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                              alg_kind::eltwise_exp,
                                                                              0.F,
                                                                              0.F,
@@ -302,7 +302,7 @@ private:
     Xbyak::Label l_table;
 
     std::shared_ptr<jit_uni_vcvtneps2bf16> uni_vcvtneps2bf16;
-    std::shared_ptr<jit_uni_eltwise_injector_t<isa>> exp_injector;
+    std::shared_ptr<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>> exp_injector;
 
     void reduce_main() {
         // ================================================================
@@ -1236,16 +1236,16 @@ struct jit_uni_reduce_post_kernel_f32 : public jit_uni_reduce_post_kernel, publi
         for (int i = 0; i < p.len(); i++) {
             auto& post_op = p.entry_[i];
             if (post_op.is_eltwise()) {
-                eltwise_injectors.push_back(std::make_shared<jit_uni_eltwise_injector_t<isa>>(this,
+                eltwise_injectors.push_back(std::make_shared<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                                               post_op.eltwise.alg,
                                                                                               post_op.eltwise.alpha,
                                                                                               post_op.eltwise.beta,
                                                                                               post_op.eltwise.scale,
                                                                                               data_type::f32));
             } else if (post_op.is_depthwise()) {
-                depthwise_injectors.push_back(std::make_shared<jit_uni_depthwise_injector_f32<isa>>(this, post_op));
+                depthwise_injectors.push_back(std::make_shared<jit_uni_depthwise_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this, post_op));
             } else if (post_op.is_quantization()) {
-                quantization_injectors.push_back(std::make_shared<jit_uni_quantization_injector_f32<isa>>(this,
+                quantization_injectors.push_back(std::make_shared<jit_uni_quantization_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                                                           post_op,
                                                                                                           vmm_d_weights,
                                                                                                           vmm_d_bias,
@@ -1255,7 +1255,7 @@ struct jit_uni_reduce_post_kernel_f32 : public jit_uni_reduce_post_kernel, publi
         }
 
         if (jcp_.reduce_mode == Algorithm::ReduceLogSum || jcp_.reduce_mode == Algorithm::ReduceLogSumExp) {
-            log_injector = std::make_shared<jit_uni_eltwise_injector_t<isa>>(this,
+            log_injector = std::make_shared<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                              alg_kind::eltwise_log,
                                                                              0.F,
                                                                              0.F,
@@ -1372,11 +1372,11 @@ private:
     Vmm vmm_d_bias = Vmm(8);
 
     std::shared_ptr<jit_uni_vcvtneps2bf16> uni_vcvtneps2bf16;
-    std::shared_ptr<jit_uni_eltwise_injector_t<isa>> log_injector;
+    std::shared_ptr<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>> log_injector;
 
-    std::vector<std::shared_ptr<jit_uni_eltwise_injector_t<isa>>> eltwise_injectors;
-    std::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<isa>>> depthwise_injectors;
-    std::vector<std::shared_ptr<jit_uni_quantization_injector_f32<isa>>> quantization_injectors;
+    std::vector<std::shared_ptr<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> eltwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> depthwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_quantization_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> quantization_injectors;
 
     void reduce_post_main() {
         Xbyak::Label reduce_channel_label;

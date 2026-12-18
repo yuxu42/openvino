@@ -193,8 +193,7 @@ struct jit_uni_mvn_mean_variance_kernel_f32 : public jit_uni_mvn_mean_variance_k
             }
         }
 
-        size_t data_step =
-            (isa == cpu::x64::sse41 && jcp_.layout == MVNLayoutType::mvn_block) ? vector_step * 2 : vector_step;
+        size_t data_step = vector_step;
         src_stride = data_step * jcp_.src_data_size;
 
         load_pool_gpr_idxs = {static_cast<size_t>(reg_load_store_mask.getIdx()),
@@ -235,7 +234,7 @@ struct jit_uni_mvn_mean_variance_kernel_f32 : public jit_uni_mvn_mean_variance_k
 
 private:
     using Vmm =
-        typename conditional3<isa == cpu::x64::sse41, Xbyak::Xmm, isa == cpu::x64::avx2, Xbyak::Ymm, Xbyak::Zmm>::type;
+        typename conditional3<isa == cpu::x64::avx2, Xbyak::Ymm, isa == cpu::x64::avx512_core, Xbyak::Zmm, Xbyak::Zmm>::type;
 
     const int vlen = cpu_isa_traits_t<isa>::vlen;
     const int vector_step = vlen / sizeof(float);
@@ -600,8 +599,7 @@ private:
         Xbyak::Reg64 reg_work_amount_bk = rdi;
         mov(reg_src_bk, reg_src);
         mov(reg_work_amount_bk, reg_work_amount);
-        int repeats =
-            (isa == cpu::x64::sse41) ? 2 : 1;  // block size is also 8 on cpu::x64::sse41 with two step process
+        int repeats = 1;
 
         auto reset_with_offset = [&](int offset) {
             add(reg_src_bk, offset * jcp_.src_data_size);
@@ -691,26 +689,9 @@ private:
 
             L(label_tails);
             {
-                Xbyak::Label label_sse_full_size;
-                if (isa == cpu::x64::sse41) {
-                    // on sse, first 4 could be done with vector manner
-                    cmp(reg_rt_shape, 4);
-                    jae(label_sse_full_size, T_NEAR);
-                }
-
                 worker_tails_unroll();
                 // exit directly if tails is done, for all platforms
                 jmp(label_exit, T_NEAR);
-
-                L(label_sse_full_size);
-                {
-                    worker_vector_unroll();
-                    save_result();
-                    sub(reg_rt_shape, 4);
-                    // exit directly if empty second half
-                    cmp(reg_rt_shape, 0);
-                    jbe(label_exit, T_NEAR);
-                }
             }
             L(label_end);
         }
@@ -898,11 +879,7 @@ private:
             uni_vsubps(vmm_val, vmm_val, vmm_mean);
             if (is_zero_pad) {
                 uni_vpxor(vmm_zero, vmm_zero, vmm_zero);
-                if (isa == cpu::x64::sse41) {
-                    uint8 imm = 1;
-                    imm = ~((imm << block_num) - imm);
-                    blendps(vmm_val, vmm_zero, imm);
-                } else if (isa == cpu::x64::avx2) {
+                if (isa == cpu::x64::avx2) {
                     uint8 imm = 1;
                     imm = ~((imm << block_num) - imm);
                     vblendps(vmm_val, vmm_val, vmm_zero, imm);
@@ -937,9 +914,7 @@ private:
     }
 
     void reduce_sum_store_vmm(int vmm_idx) {
-        if (isa == cpu::x64::sse41) {
-            reduce_sum_store_xmm(Xmm(vmm_idx));
-        } else if (isa == cpu::x64::avx2) {
+        if (isa == cpu::x64::avx2) {
             auto ymm_sum = Xbyak::Ymm(vmm_idx);
             vextractf128(xmm_aux1, ymm_sum, 0);
             vextractf128(xmm_aux2, ymm_sum, 1);
@@ -1017,16 +992,16 @@ struct jit_uni_mvn_kernel_f32 : public jit_uni_mvn_kernel, public jit_generator_
         for (int i = 0; i < p.len(); i++) {
             auto& post_op = p.entry_[i];
             if (post_op.is_eltwise()) {
-                eltwise_injectors.push_back(std::make_shared<jit_uni_eltwise_injector_t<isa>>(this,
+                eltwise_injectors.push_back(std::make_shared<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                                               post_op.eltwise.alg,
                                                                                               post_op.eltwise.alpha,
                                                                                               post_op.eltwise.beta,
                                                                                               post_op.eltwise.scale,
                                                                                               data_type::f32));
             } else if (post_op.is_depthwise()) {
-                depthwise_injectors.push_back(std::make_shared<jit_uni_depthwise_injector_f32<isa>>(this, post_op));
+                depthwise_injectors.push_back(std::make_shared<jit_uni_depthwise_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this, post_op));
             } else if (post_op.is_quantization()) {
-                quantization_injectors.push_back(std::make_shared<jit_uni_quantization_injector_f32<isa>>(this,
+                quantization_injectors.push_back(std::make_shared<jit_uni_quantization_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                                                           post_op,
                                                                                                           vmm_d_weights,
                                                                                                           vmm_d_bias,
@@ -1069,8 +1044,7 @@ struct jit_uni_mvn_kernel_f32 : public jit_uni_mvn_kernel, public jit_generator_
         mov(reg_rt_shape, ptr[reg_params + GET_OFF(rt_shape_size)]);
         mov(reg_oc_off, ptr[reg_params + GET_OFF(oc_off)]);
 
-        size_t data_step =
-            (isa == cpu::x64::sse41 && jcp_.layout == MVNLayoutType::mvn_block) ? vector_step * 2 : vector_step;
+        size_t data_step = vector_step;
         src_stride = data_step * jcp_.src_data_size;
         dst_stride = data_step * jcp_.dst_data_size;
 
@@ -1128,7 +1102,7 @@ struct jit_uni_mvn_kernel_f32 : public jit_uni_mvn_kernel, public jit_generator_
 
 private:
     using Vmm =
-        typename conditional3<isa == cpu::x64::sse41, Xbyak::Xmm, isa == cpu::x64::avx2, Xbyak::Ymm, Xbyak::Zmm>::type;
+        typename conditional3<isa == cpu::x64::avx2, Xbyak::Ymm, isa == cpu::x64::avx512_core, Xbyak::Zmm, Xbyak::Zmm>::type;
 
     const int vlen = cpu_isa_traits_t<isa>::vlen;
     const int vector_step = vlen / sizeof(float);
@@ -1169,9 +1143,9 @@ private:
 
     const int tile_size[kTileNum] = {8, 4, 2, 1};
 
-    std::vector<std::shared_ptr<jit_uni_eltwise_injector_t<isa>>> eltwise_injectors;
-    std::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<isa>>> depthwise_injectors;
-    std::vector<std::shared_ptr<jit_uni_quantization_injector_f32<isa>>> quantization_injectors;
+    std::vector<std::shared_ptr<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> eltwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> depthwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_quantization_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> quantization_injectors;
 
     void norm_block_ker() {
         Xbyak::Reg64 reg_src_bk = rax;
@@ -1228,7 +1202,7 @@ private:
         // cover vector and tails on avx512, avx2
         // cover on sse, 2 part vector, first part vector and second part tails, first part tails
         Xbyak::Label label_exit;
-        int repeats = (isa == cpu::x64::sse41) ? 2 : 1;
+        int repeats = 1;
         for (int i = 0; i < repeats; i++) {
             if (i > 0) {
                 reset_with_offset(4);
@@ -1244,25 +1218,9 @@ private:
 
             L(label_tails);
             {
-                Xbyak::Label label_sse_full_size;
-                if (isa == cpu::x64::sse41) {
-                    // on sse, first 4 could be done with vector manner
-                    cmp(reg_rt_shape, 4);
-                    jae(label_sse_full_size, T_NEAR);
-                }
-
                 worker_tails_unroll();
                 // exit directly if tails is done, for all platforms
                 jmp(label_exit, T_NEAR);
-
-                L(label_sse_full_size);
-                {
-                    worker_mvn_vector_unroll(reg_work_amount);
-                    sub(reg_rt_shape, 4);
-                    // exit directly if empty second half
-                    cmp(reg_rt_shape, 0);
-                    jbe(label_exit, T_NEAR);
-                }
             }
             L(label_end);
         }
@@ -2169,14 +2127,6 @@ MVN::MVNJitExecutor::MVNJitExecutor(const MVNAttrs& mvnAttrs, [[maybe_unused]] c
             jcp.normalize_variance = true;
             mvn_variance_kernel = std::make_shared<jit_uni_mvn_mean_variance_kernel_f32<cpu::x64::avx2>>(jcp);
         }
-    } else if (ov::with_cpu_x86_sse42()) {
-        mvn_kernel = std::make_shared<jit_uni_mvn_kernel_f32<cpu::x64::sse41>>(jcp, *attr.get());
-        jcp.normalize_variance = false;
-        mvn_mean_kernel = std::make_shared<jit_uni_mvn_mean_variance_kernel_f32<cpu::x64::sse41>>(jcp);
-        if (mvnAttrs.normalizeVariance_) {
-            jcp.normalize_variance = true;
-            mvn_variance_kernel = std::make_shared<jit_uni_mvn_mean_variance_kernel_f32<cpu::x64::sse41>>(jcp);
-        }
     } else {
         OPENVINO_THROW("Can't create jit MVN kernel");
     }
@@ -2198,7 +2148,7 @@ void MVN::MVNJitExecutor::exec(const uint8_t* src_data,
                                const VectorDims& shape5d,
                                const CpuParallelPtr& cpu_parallel) {
     OPENVINO_ASSERT(mvn_mean_kernel && (!mvnAttrs.normalizeVariance_ || mvn_variance_kernel) && mvn_kernel,
-                    "MVN layer doesn't create kernel to execute on sse41 above platform.");
+                    "MVN layer doesn't create kernel to execute on avx2 above platform.");
     if (mvnAttrs.layout == MVNLayoutType::mvn_planar) {
         mvn_pln(src_data, dst_data, post_ops_data_, shape5d, cpu_parallel);
     } else if (mvnAttrs.layout == MVNLayoutType::mvn_by_channel) {

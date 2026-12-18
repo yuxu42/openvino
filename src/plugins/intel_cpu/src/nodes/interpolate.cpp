@@ -112,16 +112,16 @@ struct jit_uni_interpolate_kernel_f32 : public jit_uni_interpolate_kernel, publi
         for (int i = 0; i < p.len(); i++) {
             auto& post_op = p.entry_[i];
             if (post_op.is_eltwise()) {
-                eltwise_injectors.push_back(std::make_shared<jit_uni_eltwise_injector_t<isa>>(this,
+                eltwise_injectors.push_back(std::make_shared<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                                               post_op.eltwise.alg,
                                                                                               post_op.eltwise.alpha,
                                                                                               post_op.eltwise.beta,
                                                                                               1.F,
                                                                                               data_type::f32));
             } else if (post_op.is_depthwise()) {
-                depthwise_injectors.push_back(std::make_shared<jit_uni_depthwise_injector_f32<isa>>(this, post_op));
+                depthwise_injectors.push_back(std::make_shared<jit_uni_depthwise_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this, post_op));
             } else if (post_op.is_quantization()) {
-                quantization_injectors.push_back(std::make_shared<jit_uni_quantization_injector_f32<isa>>(this,
+                quantization_injectors.push_back(std::make_shared<jit_uni_quantization_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                                                           post_op,
                                                                                                           vmm_d_weights,
                                                                                                           vmm_d_bias,
@@ -230,7 +230,7 @@ struct jit_uni_interpolate_kernel_f32 : public jit_uni_interpolate_kernel, publi
 
 private:
     using Vmm =
-        typename conditional3<isa == cpu::x64::sse41, Xbyak::Xmm, isa == cpu::x64::avx2, Xbyak::Ymm, Xbyak::Zmm>::type;
+        typename conditional3<isa == cpu::x64::avx2, Xbyak::Ymm, isa == cpu::x64::avx512_core, Xbyak::Zmm, Xbyak::Zmm>::type;
 
     const int vlen = cpu_isa_traits_t<isa>::vlen;
     const int vector_step = vlen / sizeof(float);
@@ -316,9 +316,9 @@ private:
     std::vector<size_t> store_pool_vec_idxs;
     std::vector<size_t> load_pool_gpr_idxs;
 
-    std::vector<std::shared_ptr<jit_uni_eltwise_injector_t<isa>>> eltwise_injectors;
-    std::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<isa>>> depthwise_injectors;
-    std::vector<std::shared_ptr<jit_uni_quantization_injector_f32<isa>>> quantization_injectors;
+    std::vector<std::shared_ptr<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> eltwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> depthwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_quantization_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> quantization_injectors;
 
     void emit_emitters_data() {
         for (const auto& emitter : emitters) {
@@ -641,18 +641,6 @@ private:
             store(vmm_val, reg_dst, vector_step);
             add(reg_dst, vector_step * jcp_.dst_data_size);
 
-            if (isa == cpu::x64::sse41) {
-                add(reg_src_aux, vector_step * jcp_.src_data_size);
-                load(reg_src_aux, vmm_val, vector_step);
-                if (attr_.post_ops_.len() != 0) {
-                    add(reg_oc_off, vector_step * sizeof(float));
-                    apply_post_ops(jcp_.dst_prc, 0);
-                    sub(reg_oc_off, vector_step * sizeof(float));
-                }
-                store(vmm_val, reg_dst, vector_step);
-                add(reg_dst, vector_step * jcp_.dst_data_size);
-            }
-
             add(reg_index, jcp_.indices_size);
             sub(reg_work_amount, 1);
 
@@ -779,7 +767,7 @@ private:
         }
         mov(reg_work_amount, ptr[reg_params + GET_OFF(work_amount)]);
 
-        int blk = (isa == cpu::x64::sse41) ? (2 * vector_step) : vector_step;
+        int blk = vector_step;
         int dst_stride = (jcp_.layout == InterpolateLayoutType::by_channel)
                              ? (vector_step * jcp_.dst_data_size)
                              : (blk * jcp_.OW * jcp_.OH * jcp_.OD * jcp_.dst_data_size);
@@ -835,40 +823,6 @@ private:
             }
             store(vmm_valTR, reg_dst, vector_step);
 
-            if ((isa == cpu::x64::sse41) && (jcp_.layout == InterpolateLayoutType::block)) {
-                int offset_src = vector_step * jcp_.src_data_size;
-                load(reg_src, vmm_valTL, vector_step, offset_src);
-                load(reg_src_aux, vmm_valTR, vector_step, offset_src);
-                if (jcp_.spatial_dim_size == 1) {
-                    linear_onnx_worker_1d();
-                }
-                if (jcp_.spatial_dim_size > 1) {
-                    load(reg_src_aux1, vmm_valBL, vector_step, offset_src);
-                    load(reg_src_aux2, vmm_valBR, vector_step, offset_src);
-                    linear_onnx_worker_2d();
-                }
-                if (jcp_.spatial_dim_size > 2) {
-                    uni_vmovups(vmm_d_bias, vmm_valTR);  // temporally save front result to temp_vmm
-                    load(reg_src_aux4, vmm_valTL, vector_step, offset_src);
-                    load(reg_src_aux5, vmm_valTR, vector_step, offset_src);
-                    load(reg_src_aux6, vmm_valBL, vector_step, offset_src);
-                    load(reg_src_aux7, vmm_valBR, vector_step, offset_src);
-                    // 2d for end depth
-                    linear_onnx_worker_2d();
-                    // 3th dimension
-                    uni_vmulps(vmm_valTR, vmm_valTR, vmm_weightE);  // end_value * end_weight
-                    uni_vfmadd231ps(vmm_valTR,
-                                    vmm_d_bias,
-                                    vmm_weightF);  // start_value * start_weight + end_value * end_weight
-                }
-
-                if (attr_.post_ops_.len() != 0) {
-                    apply_post_ops(jcp_.dst_prc, false);
-                    add(reg_oc_off, vector_step * sizeof(float));
-                }
-                int offset_dst = vector_step * jcp_.dst_data_size;
-                store(vmm_valTR, reg_dst, vector_step, offset_dst);
-            }
             add(reg_dst, dst_stride);
             add(reg_src, src_stride);
             add(reg_src_aux, src_stride);
@@ -1144,7 +1098,7 @@ private:
         uni_vbroadcastss(vmm_weightY2, ptr[reg_src_aux1 + 2 * sizeof(float)]);
         uni_vbroadcastss(vmm_weightY3, ptr[reg_src_aux1 + 3 * sizeof(float)]);
 
-        int blk = (isa == cpu::x64::sse41) ? (2 * vector_step) : vector_step;
+        int blk = vector_step;
 
         Xbyak::Label main_loop_label;
         Xbyak::Label main_loop_end_label;
@@ -1170,24 +1124,6 @@ private:
             }
             store(vmm_val, reg_dst, vector_step);
 
-            if ((isa == cpu::x64::sse41) && (jcp_.layout == InterpolateLayoutType::block)) {
-                // vmm is xmm here
-                add(reg_src, vector_step * jcp_.src_data_size);
-                add(reg_dst, vector_step * jcp_.dst_data_size);
-
-                uni_vpxor(vmm_val, vmm_val, vmm_val);
-
-                cubic_c_gathered_matrix(false);
-
-                if (attr_.post_ops_.len() != 0) {
-                    apply_post_ops(jcp_.dst_prc, false);
-                    add(reg_oc_off, vector_step * sizeof(float));  // second vector_step for one blk
-                }
-                store(vmm_val, reg_dst, vector_step);
-
-                sub(reg_src, vector_step * jcp_.src_data_size);
-                sub(reg_dst, vector_step * jcp_.dst_data_size);
-            }
             if (jcp_.layout == InterpolateLayoutType::by_channel) {
                 int dst_stride = vector_step * jcp_.dst_data_size;
                 int src_stride = vector_step * jcp_.src_data_size;
@@ -2318,7 +2254,7 @@ void Interpolate::initSupportedPrimitiveDescriptors() {
         if (!ov::with_cpu_x86_sse42() || interpAttrs.mode == InterpolateMode::linear) {
             pushDesc(LayoutType::ncsp, ref, false);
         } else {
-            // blk and by_channel JIT kernel on sse41 or above machine
+            // blk and by_channel JIT kernel on avx2 or above machine
             if (dataRank == 4 || (dataRank == 5 && interpAttrs.mode != InterpolateMode::cubic)) {
                 if (ov::with_cpu_x86_avx512_core()) {
                     if (interpAttrs.NCHWAsNHWC) {
@@ -4407,8 +4343,6 @@ Interpolate::InterpolateJitExecutor::InterpolateJitExecutor(const InterpolateAtt
                 std::make_shared<jit_uni_interpolate_kernel_f32<cpu::x64::avx512_core>>(jcp, *attr.get());
         } else if (ov::with_cpu_x86_avx2()) {
             interpolateKernel = std::make_shared<jit_uni_interpolate_kernel_f32<cpu::x64::avx2>>(jcp, *attr.get());
-        } else if (ov::with_cpu_x86_sse42()) {
-            interpolateKernel = std::make_shared<jit_uni_interpolate_kernel_f32<cpu::x64::sse41>>(jcp, *attr.get());
         }
     } else if (ov::with_cpu_x86_avx2() && interpAttrs.inPrc == ov::element::f32) {
         // gather ISA(for planar JIT kernel) for avx2 and fp32

@@ -69,48 +69,47 @@ namespace ov::intel_cpu::node {
 ov::element::TypeVector FullyConnected::getSupportedCompressedWeightsTypes() {
     using ov::element::Type_t;
 
-    bool useMatmulPrim = false;
-    CPU_DEBUG_CAP_ENABLE(useMatmulPrim = getEnvBool("OV_CPU_ENABLE_DNNL_MAMTUL_FOR_FC");)
-
-    if (useMatmulPrim) {
-        return {Type_t::u8, Type_t::i8};
-    }
 #if defined(OPENVINO_ARCH_X86_64)
+    // Weights types which dnnl::matmul can decompress (see DnnlMatMulPrimitive::useWeightsDecompressionImpl)
     return {Type_t::u8,
             Type_t::i8,
             Type_t::u4,
             Type_t::i4,
-            Type_t::nf4,
             Type_t::f4e2m1,
             Type_t::u2,
             Type_t::u3,
             Type_t::f8e4m3,
             Type_t::f8e5m2};
-#elif defined(OV_CPU_WITH_KLEIDIAI)
+#else
+    bool useMatmulPrim = true;  // Preserve the existing non-x64 selection policy.
+    if (useMatmulPrim) {
+        return {Type_t::u8, Type_t::i8};
+    }
+#if defined(OV_CPU_WITH_KLEIDIAI)
     // Symmetric weight-only compression uses i4. Asymmetric groupwise
     // compression exported by Optimum uses u4 weights plus u4 zero-points.
     return {Type_t::i8, Type_t::i4, Type_t::u4};
 #else
     return {};
 #endif
+#endif
 }
 
 ov::element::TypeVector FullyConnected::getSupportedCompressedActivationsTypes() {
     using ov::element::Type_t;
 
-    bool useMatmulPrim = false;
-    CPU_DEBUG_CAP_ENABLE(useMatmulPrim = getEnvBool("OV_CPU_ENABLE_DNNL_MAMTUL_FOR_FC");)
-
+#if defined(OPENVINO_ARCH_X86_64)
+    return {Type_t::f32, Type_t::f16};
+#else
+    bool useMatmulPrim = true;  // Preserve the existing non-x64 selection policy.
     if (useMatmulPrim) {
         return {Type_t::f32, Type_t::f16};
     }
-#if defined(OPENVINO_ARCH_X86_64)
-    // f16 is accepted only for fp8 weights, see isSupportedCompressedOperation()
-    return {Type_t::f32, Type_t::bf16, Type_t::f16};
-#elif defined(OV_CPU_WITH_KLEIDIAI)
+#if defined(OV_CPU_WITH_KLEIDIAI)
     return {Type_t::f32};
 #else
     return {};
+#endif
 #endif
 }
 
@@ -197,14 +196,6 @@ bool FullyConnected::isSupportedCompressedOperation([[maybe_unused]] const std::
             return IC >= 4 && OC != 1;
         }
 
-        bool useMatmulPrim = false;
-        CPU_DEBUG_CAP_ENABLE(useMatmulPrim = getEnvBool("OV_CPU_ENABLE_DNNL_MAMTUL_FOR_FC");)
-        // At the moment there is no implementation supporting integer weights decompression with f16 input
-        // (subject to change once we completely switch to dnnl::matmul).
-        if (!useMatmulPrim && op->get_input_element_type(DATA) == ov::element::f16) {
-            return false;
-        }
-
         if (ov::with_cpu_x86_avx512_core_amx() && config.inferencePrecision == ov::element::bf16) {
             // OneDNN AMX IP implementation has limited shapes support due to performance considerations. As a
             // current solution conditions below are copied from OneDNN to make sure correct IP impl will be
@@ -222,6 +213,14 @@ bool FullyConnected::isSupportedCompressedOperation([[maybe_unused]] const std::
         if (IC % group_size != 0 || group_size < 4 || OC == 1) {
             return false;
         }
+
+        // oneDNN matmul accepts K-groups of the scales / zero points only if they are a multiple of 16 (or span
+        // the whole K); otherwise the primitive can't be created, so keep the weights decompressed in the graph.
+        if (group_size != IC && group_size % 16 != 0) {
+            return false;
+        }
+        // The integrated oneDNN fork handles dense packed u2/u3 N tails in
+        // private unpack storage; do not reject a compressed FC solely on OC alignment.
 
         // 3D weights decompression is not supported due to the oneDNN limitations.
         if (op->get_input_partial_shape(WEIGHTS).rank().get_length() == 3) {
@@ -279,8 +278,7 @@ bool FullyConnected::isSupportedCompressedOperation([[maybe_unused]] const std::
     }
     return true;
 #else
-    bool useMatmulPrim = false;
-    CPU_DEBUG_CAP_ENABLE(useMatmulPrim = getEnvBool("OV_CPU_ENABLE_DNNL_MAMTUL_FOR_FC");)
+    bool useMatmulPrim = true;  // FullyConnected is migrated from oneDNN inner product to oneDNN matmul
     return useMatmulPrim;
 #endif
 }
@@ -740,6 +738,9 @@ void FullyConnected::needSplitMemoryForTensorParallel() {
         // dst
         memory[ARG_DST] = getDstMemoryAtPort(0);
         tp_cfg.cached_dst = split_horizontal(context->getEngine(), dst, -1, tp_cfg.w_rank, tp_cfg.w_size, false);
+        // the executor must be configured with the split dst (N is split together with the weights),
+        // otherwise the matmul primitive sees dst N != weights N during executor creation
+        memory[ARG_DST] = tp_cfg.cached_dst;
 
         if (auto it = memory.find(ARG_DST | ARG_ATTR_SCALES); it != memory.end()) {
             it->second = split_horizontal(context->getEngine(), it->second, 0, tp_cfg.w_rank, tp_cfg.w_size);

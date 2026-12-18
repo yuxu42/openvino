@@ -157,11 +157,6 @@ struct jit_uni_normalize_modulo_kernel_f32 : public jit_uni_normalize_modulo_ker
 
             load_vector(vmm_val, ptr[reg_src], jcp_.src_dt);
             uni_vfmadd231ps(vmm_sqr_sum, vmm_val, vmm_val);
-            if (isa == cpu::x64::sse41 && jcp_.is_blk) {
-                int sse42_offset = 4;
-                load_vector(vmm_val, ptr[reg_src + sse42_offset * jcp_.src_data_size], jcp_.src_dt);
-                uni_vfmadd231ps(vmm_sqr_sum, vmm_val, vmm_val);
-            }
 
             add(reg_src, reg_src_stride);
             sub(reg_work_amount, 1);
@@ -174,9 +169,7 @@ struct jit_uni_normalize_modulo_kernel_f32 : public jit_uni_normalize_modulo_ker
             uni_vmovups(ptr[reg_modulo], vmm_sqr_sum);
         } else {
             // hsum+store
-            if (isa == cpu::x64::sse41) {
-                hsum_store(vmm_sqr_sum);
-            } else if (isa == cpu::x64::avx2) {
+            if (isa == cpu::x64::avx2) {
                 auto ymm_sqr_sum = Xbyak::Ymm(vmm_sqr_sum.getIdx());
                 vextractf128(xmm_aux1, ymm_sqr_sum, 0);
                 vextractf128(xmm_aux2, ymm_sqr_sum, 1);
@@ -200,7 +193,7 @@ struct jit_uni_normalize_modulo_kernel_f32 : public jit_uni_normalize_modulo_ker
 
 private:
     using Vmm =
-        typename conditional3<isa == cpu::x64::sse41, Xbyak::Xmm, isa == cpu::x64::avx2, Xbyak::Ymm, Xbyak::Zmm>::type;
+        typename conditional3<isa == cpu::x64::avx2, Xbyak::Ymm, isa == cpu::x64::avx512_core, Xbyak::Zmm, Xbyak::Zmm>::type;
     size_t vlen = cpu_isa_traits_t<isa>::vlen;
 
     Xbyak::Reg64 reg_src = r8;
@@ -267,16 +260,16 @@ struct jit_uni_normalize_kernel_f32 : public jit_uni_normalize_kernel, public ji
         for (int i = 0; i < p.len(); i++) {
             auto& post_op = p.entry_[i];
             if (post_op.is_eltwise()) {
-                eltwise_injectors.push_back(std::make_shared<jit_uni_eltwise_injector_t<isa>>(this,
+                eltwise_injectors.push_back(std::make_shared<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                                               post_op.eltwise.alg,
                                                                                               post_op.eltwise.alpha,
                                                                                               post_op.eltwise.beta,
                                                                                               post_op.eltwise.scale,
                                                                                               data_type::f32));
             } else if (post_op.is_depthwise()) {
-                depthwise_injectors.push_back(std::make_shared<jit_uni_depthwise_injector_f32<isa>>(this, post_op));
+                depthwise_injectors.push_back(std::make_shared<jit_uni_depthwise_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this, post_op));
             } else if (post_op.is_quantization()) {
-                quantization_injectors.push_back(std::make_shared<jit_uni_quantization_injector_f32<isa>>(this,
+                quantization_injectors.push_back(std::make_shared<jit_uni_quantization_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>(this,
                                                                                                           post_op,
                                                                                                           vmm_d_weights,
                                                                                                           vmm_d_bias,
@@ -323,7 +316,7 @@ struct jit_uni_normalize_kernel_f32 : public jit_uni_normalize_kernel, public ji
 
 private:
     using Vmm =
-        typename conditional3<isa == cpu::x64::sse41, Xbyak::Xmm, isa == cpu::x64::avx2, Xbyak::Ymm, Xbyak::Zmm>::type;
+        typename conditional3<isa == cpu::x64::avx2, Xbyak::Ymm, isa == cpu::x64::avx512_core, Xbyak::Zmm, Xbyak::Zmm>::type;
     size_t vlen = cpu_isa_traits_t<isa>::vlen;
 
     Xbyak::Reg64 reg_src = r8;
@@ -358,9 +351,9 @@ private:
 
     std::unique_ptr<jit_uni_vcvtneps2bf16> uni_vcvtneps2bf16 = nullptr;
 
-    std::vector<std::shared_ptr<jit_uni_eltwise_injector_t<isa>>> eltwise_injectors;
-    std::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<isa>>> depthwise_injectors;
-    std::vector<std::shared_ptr<jit_uni_quantization_injector_f32<isa>>> quantization_injectors;
+    std::vector<std::shared_ptr<jit_uni_eltwise_injector_t<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> eltwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_depthwise_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> depthwise_injectors;
+    std::vector<std::shared_ptr<jit_uni_quantization_injector_f32<typename dnnl::impl::cpu::x64::cpu_isa_traits_t<isa>::Vmm>>> quantization_injectors;
 
     void normalize_nchw() {
         if (jcp_.across_spatial) {
@@ -490,11 +483,7 @@ private:
             blk_size = simd_w = 16;
         } else if (isa == cpu::x64::avx2) {
             blk_size = simd_w = 8;
-        } else {
-            blk_size = 8;
-            simd_w = 4;
         }
-        bool is_sse42 = (isa == cpu::x64::sse41);
 
         if (jcp_.across_spatial) {
             uni_vbroadcastss(vmm_fused_factor, ptr[reg_fused_factor]);
@@ -515,17 +504,6 @@ private:
                 }
                 store_vector(ptr[reg_dst], vmm_val, jcp_.dst_dt);
 
-                if (is_sse42) {
-                    int sse42_offset = 4;
-                    load_vector(vmm_val, ptr[reg_src + sse42_offset * jcp_.src_data_size], jcp_.src_dt);
-                    uni_vmulps(vmm_val, vmm_val, vmm_fused_factor);  // bc once
-                    if (attr_.post_ops_.len() != 0) {
-                        add(reg_oc_off, sse42_offset * sizeof(float));
-                        apply_post_ops(jcp_.dst_dt, 0);
-                        sub(reg_oc_off, sse42_offset * sizeof(float));
-                    }
-                    store_vector(ptr[reg_dst + sse42_offset * jcp_.dst_data_size], vmm_val, jcp_.dst_dt);
-                }
                 add(reg_src, blk_size * jcp_.src_data_size);
                 add(reg_dst, blk_size * jcp_.dst_data_size);
 
@@ -554,16 +532,6 @@ private:
                 }
                 store_vector(ptr[reg_dst], vmm_val, jcp_.dst_dt);
 
-                if (is_sse42) {
-                    int sse42_offset = 4;
-                    load_vector(vmm_val, ptr[reg_src + sse42_offset * jcp_.src_data_size], jcp_.src_dt);
-                    uni_vmulps(vmm_val, vmm_val, vmm_fused_factor);  // bc once
-                    if (attr_.post_ops_.len() != 0) {
-                        apply_post_ops(jcp_.dst_dt, 0);
-                        add(reg_oc_off, vlen);  // vlen is related isa
-                    }
-                    store_vector(ptr[reg_dst + sse42_offset * jcp_.dst_data_size], vmm_val, jcp_.dst_dt);
-                }
                 add(reg_src, src_stride);
                 add(reg_dst, dst_stride);
 
@@ -642,15 +610,9 @@ private:
                 vpmovusdb(op, vmm_dst);
             } else {
                 uni_vpackusdw(vmm_dst, vmm_dst, vmm_dst);
-                if (isa != cpu::x64::sse41) {
-                    vpermq(ymm_dst, ymm_dst, 0x08);
-                }
+                vpermq(ymm_dst, ymm_dst, 0x08);
                 uni_vpackuswb(vmm_dst, vmm_dst, vmm_dst);
-                if (isa != cpu::x64::sse41) {
-                    vmovq(op, xmm_dst);
-                } else {
-                    movd(op, xmm_dst);
-                }
+                vmovq(op, xmm_dst);
             }
         } else if (dst_dt == memory::data_type::s8) {
             uni_vcvtps2dq(vmm_dst, vmm_dst);
@@ -658,15 +620,9 @@ private:
                 vpmovsdb(op, vmm_dst);
             } else {
                 uni_vpackssdw(vmm_dst, vmm_dst, vmm_dst);
-                if (isa != cpu::x64::sse41) {
-                    vpermq(ymm_dst, ymm_dst, 0x08);
-                }
+                vpermq(ymm_dst, ymm_dst, 0x08);
                 uni_vpacksswb(vmm_dst, vmm_dst, vmm_dst);
-                if (isa != cpu::x64::sse41) {
-                    vmovq(op, xmm_dst);
-                } else {
-                    movd(op, xmm_dst);
-                }
+                vmovq(op, xmm_dst);
             }
         }
     }
@@ -1102,11 +1058,6 @@ public:
             blk_size = 8;
             normalize_modulo_kernel = std::make_shared<jit_uni_normalize_modulo_kernel_f32<cpu::x64::avx2>>(jcp);
             normalize_kernel = std::make_shared<jit_uni_normalize_kernel_f32<cpu::x64::avx2>>(jcp, *kernel_attrs.get());
-        } else if (ov::with_cpu_x86_sse42()) {
-            blk_size = jcp.is_blk ? 8 : 4;
-            normalize_modulo_kernel = std::make_shared<jit_uni_normalize_modulo_kernel_f32<cpu::x64::sse41>>(jcp);
-            normalize_kernel =
-                std::make_shared<jit_uni_normalize_kernel_f32<cpu::x64::sse41>>(jcp, *kernel_attrs.get());
         } else {
             OPENVINO_THROW("Jit Executor for NormalizeL2 cannot create kernels!");
         }

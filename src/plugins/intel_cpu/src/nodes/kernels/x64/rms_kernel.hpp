@@ -48,10 +48,10 @@ struct jit_rms_kernel : public JitKernel<jit_rms_compile_params, jit_rms_call_ar
 
 private:
     using Xmm = Xbyak::Xmm;
-    using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::sse41,
-                                                         Xbyak::Xmm,
-                                                         isa == dnnl::impl::cpu::x64::avx2,
+    using Vmm = typename dnnl::impl::utils::conditional3<isa == dnnl::impl::cpu::x64::avx2,
                                                          Xbyak::Ymm,
+                                                         isa == dnnl::impl::cpu::x64::avx512_core,
+                                                         Xbyak::Zmm,
                                                          Xbyak::Zmm>::type;
 
     void generate() override;

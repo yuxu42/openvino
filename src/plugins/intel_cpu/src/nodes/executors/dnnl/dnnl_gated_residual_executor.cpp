@@ -26,10 +26,12 @@
 #    include "nodes/common/blocked_desc_creator.h"
 #    include "nodes/executors/dnnl/dnnl_fullyconnected_primitive.hpp"
 #    include "nodes/executors/dnnl/dnnl_gated_residual_executor.hpp"
+#    include "nodes/executors/dnnl/dnnl_matmul_primitive.hpp"
 #    include "nodes/executors/dnnl/dnnl_utils.hpp"
 #    include "nodes/executors/executor.hpp"
 #    include "nodes/executors/fullyconnected_config.hpp"
 #    include "nodes/executors/gated_residual_config.hpp"
+#    include "nodes/executors/matmul_config.hpp"
 #    include "nodes/executors/implementation_utils.hpp"
 #    include "nodes/executors/memory_arguments.hpp"
 #    include "nodes/kernels/gated_residual_mix.hpp"
@@ -65,6 +67,61 @@ size_t normalize_rows(size_t m) {
         return kDecodeRows;
     }
     return m <= kSmallRows ? kSmallRows : utils::normalizeRowsBucket(m);
+}
+
+inline uint32_t read_bits(const uint8_t* base, size_t bit_offset, unsigned bits) {
+    const auto byte = bit_offset >> 3U;
+    const auto shift = static_cast<unsigned>(bit_offset & 7U);
+    uint32_t word = base[byte];
+    if (shift + bits > 8U) {
+        word |= static_cast<uint32_t>(base[byte + 1]) << 8U;
+    }
+    return (word >> shift) & ((1U << bits) - 1U);
+}
+
+inline void write_bits(uint8_t* base, size_t bit_offset, uint32_t value, unsigned bits) {
+    const auto byte = bit_offset >> 3U;
+    const auto shift = static_cast<unsigned>(bit_offset & 7U);
+    base[byte] |= static_cast<uint8_t>(value << shift);
+    if (shift + bits > 8U) {
+        base[byte + 1] |= static_cast<uint8_t>(value >> (8U - shift));
+    }
+}
+
+MemoryPtr transposeFcWeightsForMatMul(const MemoryPtr& weights, const dnnl::engine& engine) {
+    const auto precision = weights->getDesc().getPrecision();
+    OPENVINO_ASSERT(any_of(precision, ov::element::u8, ov::element::i8, ov::element::u4, ov::element::i4),
+                    "GatedResidual matmul weights have unsupported compressed type ",
+                    precision);
+    const auto dnnl_desc = MemoryDescUtils::convertToDnnlMemoryDesc(weights->getDescPtr());
+    const auto& dims = dnnl_desc->getDnnlDesc().get_dims();
+    const auto& strides = dnnl_desc->getDnnlDesc().get_strides();
+    OPENVINO_ASSERT(dims.size() == 2U && strides.size() == 2U && strides[0] == dims[1] && strides[1] == 1,
+                    "GatedResidual FC weights must be dense [N, K]");
+    const size_t N = static_cast<size_t>(dims[0]);
+    const size_t K = static_cast<size_t>(dims[1]);
+    const unsigned bits = static_cast<unsigned>(precision.bitwidth());
+
+    // Keep the original logical [N, K] descriptor for the FC-semantic adapter, but store transposed physical
+    // [K, N] bytes so its swapped-dimension view is dense. This is a compressed byte transpose, not decompression.
+    auto result = std::make_shared<Memory>(engine, weights->getDescPtr());
+    auto* dst = result->getDataAs<uint8_t>();
+    const auto* src = weights->getDataAs<const uint8_t>();
+    std::memset(dst, 0, result->getSize());
+    if (bits == 8U) {
+        for (size_t n = 0; n < N; ++n) {
+            for (size_t k = 0; k < K; ++k) {
+                dst[k * N + n] = src[n * K + k];
+            }
+        }
+    } else {
+        for (size_t n = 0; n < N; ++n) {
+            for (size_t k = 0; k < K; ++k) {
+                write_bits(dst, (k * N + n) * bits, read_bits(src, (n * K + k) * bits, bits), bits);
+            }
+        }
+    }
+    return result;
 }
 
 struct RmsKernelKey {
@@ -119,7 +176,6 @@ GatedResidualDnnlExecutor::GatedResidualDnnlExecutor(const GatedResidualAttrs& a
       m_weights_have_zero_points(attrs.read_layout.has_zp),
       m_layout(attrs.read_layout) {
     m_precision = memory.at(gatedResidualSrcArg(attrs.read_layout.residual))->getPrecision();
-
     // Built at compile time: packs the constant weights.
     createProjections(attrs, memory);
 }
@@ -237,11 +293,18 @@ void GatedResidualDnnlExecutor::createProjections(const GatedResidualAttrs& attr
         p.dst_prc = spec.dst_prc;
         p.src_pad = spec.src_pad;
         p.dst_pad = spec.dst_pad;
-        p.attrs.postOps = spec.post_ops;
-        p.attrs.dynamicQuantizationGroupSize = attrs.dynamic_quantization_group_size;
-        p.attrs.modelType = attrs.model_type;
+        p.compressed = m_weights_compressed;
+        p.fc_attrs.postOps = spec.post_ops;
+        p.fc_attrs.dynamicQuantizationGroupSize = attrs.dynamic_quantization_group_size;
+        p.fc_attrs.modelType = attrs.model_type;
+        p.matmul_attrs.postOps = spec.post_ops;
+        p.matmul_attrs.constantWeights = true;
+        p.matmul_attrs.fcSemantic = true;
+        p.matmul_attrs.weightsPhysicallyTransposed = m_weights_compressed;
+        p.matmul_attrs.dynamicQuantizationGroupSize = attrs.dynamic_quantization_group_size;
 
-        p.args[ARG_WEI] = memory.at(gatedResidualSrcArg(spec.weights));
+        const auto weights = memory.at(gatedResidualSrcArg(spec.weights));
+        p.args[ARG_WEI] = m_weights_compressed ? transposeFcWeightsForMatMul(weights, engine) : weights;
         p.args[ARG_BIAS] = std::make_shared<StaticMemory>(engine, MemoryDescUtils::makeEmptyDesc(), nullptr);
         if (m_weights_compressed) {
             p.args[ARG_WEI | ARG_ATTR_SCALES] = memory.at(gatedResidualSrcArg(spec.scales));
@@ -252,7 +315,12 @@ void GatedResidualDnnlExecutor::createProjections(const GatedResidualAttrs& attr
         // The executor of a full tile; the one of the remainder is bound in update().
         p.args[ARG_SRC] = tileMemory(p.src_pad, p.src_prc, tile, p.k);
         p.args[ARG_DST] = tileMemory(p.dst_pad, p.dst_prc, tile, p.n);
-        p.full = CreateDnnlDefault<DnnlFCPrimitive, FCAttrs>{true, false}(p.attrs, p.args, p.context);
+        p.full = m_weights_compressed
+                     ? CreateDnnlDefault<DnnlMatMulPrimitive, MatMulAttrs>{true, false}(
+                           p.matmul_attrs,
+                           p.args,
+                           p.context)
+                     : CreateDnnlDefault<DnnlFCPrimitive, FCAttrs>{true, false}(p.fc_attrs, p.args, p.context);
     }
 }
 
@@ -280,7 +348,15 @@ void GatedResidualDnnlExecutor::bindRemainder(Projection& p, size_t m) {
     p.part_args[ARG_SRC] = tileMemory(p.src_pad, p.src_prc, m, p.k);
     p.part_args[ARG_DST] = tileMemory(p.dst_pad, p.dst_prc, m, p.n);
     if (!p.part) {
-        p.part = CreateDnnlDefault<DnnlFCPrimitive, FCAttrs>{true, false}(p.attrs, p.part_args, p.context);
+        p.part = p.compressed
+                     ? CreateDnnlDefault<DnnlMatMulPrimitive, MatMulAttrs>{true, false}(
+                           p.matmul_attrs,
+                           p.part_args,
+                           p.context)
+                     : CreateDnnlDefault<DnnlFCPrimitive, FCAttrs>{true, false}(
+                           p.fc_attrs,
+                           p.part_args,
+                           p.context);
     }
     OPENVINO_ASSERT(p.part->update(p.part_args), "GatedResidual: projection executor update failed");
     p.part_m = m;

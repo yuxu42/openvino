@@ -28,6 +28,10 @@ struct MatMulAttrs {
 
     // Post-operations for fused operations
     PostOps postOps;
+
+    // The backing buffer is already laid out in matmul [K, N] order even though
+    // the FC-facing descriptor remains [N, K].
+    bool weightsPhysicallyTransposed = false;
 };
 
 using MatMulConfig = executor::Config<MatMulAttrs>;

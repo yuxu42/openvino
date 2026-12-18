@@ -130,6 +130,13 @@ bool GroupedMatMul::isSupportedCompressedOperation([[maybe_unused]] const std::s
         if (!utils::is_supported_compressed_inner_product(IC, OC, group_size, config.inferencePrecision)) {
             return false;
         }
+
+        // The integrated fork supports dense u2/u3 tails. Keep the separate
+        // u4/i4 odd-K/N restriction until its descriptor/repack issue is resolved.
+        const auto weights_type = op->get_input_element_type(1);
+        if (any_of(weights_type, ov::element::u4, ov::element::i4) && (IC % 2 != 0 || OC % 2 != 0)) {
+            return false;
+        }
     } catch (...) {
         return false;
     }
@@ -199,7 +206,7 @@ void GroupedMatMul::initSupportedPrimitiveDescriptors() {
     for (const auto& [arg_id, port_id] : m_atoi) {
         descs[arg_id] = make_src_desc(port_id);
     }
-    // GroupedMatMul-17 has no bias; the empty slot is what the executor's make_bias_md() expects
+    // GroupedMatMul-17 has no bias; provide the empty argument expected by the executor.
     descs[ARG_BIAS] = MemoryDescUtils::makeEmptyDesc();
     for (auto arg_id : {ARG_GMM_OFFSETS, ARG_GMM_SCALES, ARG_GMM_ZP}) {
         if (!descs.contains(arg_id)) {
