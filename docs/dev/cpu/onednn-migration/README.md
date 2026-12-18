@@ -31,6 +31,17 @@ Related PRs:
 - Latest committed-tree focused validation at `aa40c9de`: plugin SHA256 `50bff0ca1a9d2f97c292918171bfcbd21fa3fc53609fd59159be8aa832711278`.
 - Historical post-M-fold model candidate `c8868b1e`: plugin `5be0784c97dedf478feed4b7040aa7da7bc0c616c078a016e75eb16601517834`.
 
+## Known issues
+
+### KI-1: compressed-weight LLM decode TPOT regression (open, not fixed)
+
+- **Impact:** Qwen3.5-0.8B PagedAttention TPOT vs the old inner_product baseline: 4-bit **+22.9%** (10.17 -> 12.49 ms, confirmed +24.1%), INT8 **+11.1%** (11.03 -> 12.25 ms, confirmed +10.9%). G4a stays **FAIL**. FP16 LLM and the CV models pass.
+- **Cause (source + micro evidence):** for bf16/f16/f32 source with u4/u8 weights the new Matmul always converts the compressed blocked weights into a bf16 B buffer on every M=1 call and then runs AMX. The old inner_product used in-register decompression (no expanded B) for M<=4.
+- **Not a fix:** disabling AMX, plain weight layouts, attribute tweaks, and the standalone s8-source route were measured and did not recover the baseline (details in the TPOT report). Moving to external activation quantization is not implemented.
+- **Experimental prototype (unreviewed, opt-in, default unchanged, NOT in this PR):** [`woq_decode` in oneDNN branch `harness/rfc-decode-20261217`](https://github.com/yuxu42/oneDNN/tree/harness/rfc-decode-20261217) (`d2ae36fe29`). Quiet same-binary 5-sample micro (M=1, new/AMX): u4 **0.55-0.58x** single-thread and 0.61-0.85x at 48 threads on three shapes (1x1024x3584, 1x3584x1024, 1x1024x6144); u8 0.87-0.89x single-thread, 0.80-1.01x at 48 threads. **M=2 and M=4 are slower** (up to 1.85x), so it must be selected for M==1 only. For u4 1x1024x3584 single-thread it is 262 us versus 220 us measured earlier for the old inner_product, i.e. still not better than the old path.
+- **Not done before this could be called a fix:** OV integration (OV caches the implementation chosen with a dummy M, so runtime M=1 may stay on AMX; u8 blocking BN32/48/64 differs from the prototype's BN64; prefill must remain AMX), numerical review of the prototype, accuracy check, and >=5 alternating quiet model TPOT runs. No model-level improvement is claimed.
+- **Tracking:** oneDNN request `woq-decode-copyb-perf` (P0) in [RFC #2](https://github.com/yuxu42/oneDNN/pull/2); evidence: `decode/SUMMARY.md` in the migration run directory.
+
 ## Headline status
 
 **Draft / not ready for merge.** G1 was accepted with explicitly documented exceptions; G3a accuracy was accepted against original PyTorch-reference evidence. Compressed LLM G4a TPOT remains failed. Broad OnePunch and G5 independent review are not complete. All old patches have a disposition, but six remain not applied; this is not an all-features-restored claim.

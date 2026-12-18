@@ -76,6 +76,10 @@ Paired standard errors roughly0.01–0.03; these limited samples cannot establis
 
 ## TPOT evidence limits and optimization status
 
+> **Known issue KI-1:** this regression is open and recorded in the [README](README.md#known-issues). Latest measurements of the experimental `woq_decode` prototype (M=1 u4 about 0.55-0.6x of AMX time, M>=2 slower) are micro only and not integrated.
+
+
+
 Confirmed five alternating baseline/candidate invocations and independent confirmation load historical plugin5be0784c (candidate)/135d7b94 (baseline); warmup/aggregate CSV rows excluded. Source and microbenchmarks strongly support per-execution compressed-B→bf16 buffering as a major contributor. Weights are already blocked/prepacked.
 
 Standalone old-IP immediate/in-register decompression is faster for small M. This does not prove every millisecond of model delta is FC alone. Subtraction-based profiles have negative reorder estimates; no-AMX full-model runs suffered severe load drift and are inconclusive. Existing source-int8 microbenches omit activation-quantization cost and accuracy; no OV dynamic-quantization solution is implemented or validated.
